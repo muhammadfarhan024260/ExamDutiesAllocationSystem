@@ -6,7 +6,7 @@ The look and feel of this app is the NAVCORP design system, translated from its 
 
 1. **Navy on white and one cool grey family. Nothing else.** The only colour is navy `#000055`. Greys are the blue-tinted ones in `theme.ts`, never neutral grey.
 2. **Flat surfaces, small radii.** 6, 8 or 12. No gradients, no drop shadows on cards. A soft navy shadow is allowed only on a floating menu or sheet.
-3. **Motion only on press.** A press state and a short fade. No bounces, no parallax, no decorative animation. Respect the system "reduce motion" setting.
+3. **Motion has a job.** Allowed: a press state, a short fade, smooth screen transitions, snap (magnetic) scrolling for paged content such as the date strip and onboarding, and a gentle entrance of list rows. Not allowed: bounces, parallax, looping or purely decorative animation. Keep every motion under 300 ms and ease out. Respect the system "reduce motion" setting by turning all of it off. This was widened from "press only" at the author's request, after liking BahriHub's feel.
 4. **Bundled fonts only.** Geist for text, Big Shoulders Display for the page title, big numbers and the brand name. The phone never downloads a font.
 5. **The default button is solid navy and means "go forward".** A caution action (send back, cancel, remove, deactivate) is a red outline and turns solid red when pressed. Never make a caution action solid by default.
 6. **Plain language.** Say what the control does. No paragraph under a control to explain it: if a control needs one, fix the control.
@@ -42,6 +42,7 @@ Chart series order: `#000055`, `#4B55B8`, `#8D94D4`, `#5F6B7A`, `#B9BDDD`, `#2A2
 
 - **App bar:** navy, white title in the display face, no shadow. A back arrow and at most one action on the right.
 - **Navigation:** bottom tab bar, white surface with a 1 px top line. The selected tab is navy with a 3 px navy bar above the icon. Coordinator tabs: Roster, Staff, Sessions, Reports, More. Staff tabs: My duties, Notices, More.
+- **Onboarding:** three or four full-screen steps shown once after the first sign in, one idea per step (what the app does for this role, how a duty looks, how you are told about a change). Navy ground, display-face headline, snap paging with a dot indicator, a "Skip" text button and a solid "Next" that becomes "Get started". Staff and coordinator get their own copy.
 - **Account strip** (top of More): a navy panel with the person's name in white and a role chip under it (white text on a chip filled with 16 percent white, 6 radius), like NAVCORP's sidebar.
 - **Page header:** small breadcrumb line (muted, dots between parts), the page title, then one short lead sentence in muted text.
 - **Buttons:** 48 pt tall, 8 radius, Geist SemiBold. Forward = solid navy. Caution = red outline. Disabled = 45 percent opacity. A button is named after what it does ("Publish roster", "Send back"), never "OK".
