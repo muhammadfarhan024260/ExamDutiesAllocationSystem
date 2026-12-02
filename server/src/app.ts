@@ -1,0 +1,55 @@
+import cors from 'cors';
+import express from 'express';
+import { makeAuth } from './auth';
+import type { Db, UserRow } from './db';
+import { HttpError } from './http';
+import { roomRoutes } from './routes/rooms';
+import { sessionRoutes } from './routes/sessions';
+import { staffRoutes } from './routes/staff';
+
+export function createApp(db: Db, jwtSecret: string) {
+  const app = express();
+  app.use(cors());
+  app.use(express.json({ limit: '1mb' }));
+
+  const auth = makeAuth(db, jwtSecret);
+  const { login, requireAuth, requireRole } = auth;
+
+  app.get('/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.post('/auth/login', login);
+
+  app.get('/me', requireAuth, (req, res) => {
+    const row = db.prepare('SELECT id, username, full_name, role FROM users WHERE id = ?').get(req.user!.id) as
+      | Pick<UserRow, 'id' | 'username' | 'full_name' | 'role'>
+      | undefined;
+    if (!row) {
+      res.status(401).json({ error: 'Please sign in again.' });
+      return;
+    }
+    res.json({ id: row.id, username: row.username, fullName: row.full_name, role: row.role });
+  });
+
+  // Coordinator only. Later steps hang staff, sessions and allocation routes off this guard.
+  app.get('/coordinator/ping', requireAuth, requireRole('coordinator'), (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.use(staffRoutes(db, auth));
+  app.use(roomRoutes(db, auth));
+  app.use(sessionRoutes(db, auth));
+
+  // Malformed JSON and other unexpected errors: a plain message, no stack trace.
+  app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    const status = err.status && err.status < 500 ? err.status : 500;
+    res.status(status).json({ error: status === 400 ? 'The request could not be read.' : 'Something went wrong.' });
+  });
+
+  return app;
+}
