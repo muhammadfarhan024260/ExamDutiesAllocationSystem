@@ -110,7 +110,26 @@ Numbered headings and sub headings. Times New Roman or Arial only. Text 11 or 12
 ## Environment notes
 
 - Windows. D: had about 18.8 GB free on 29 Nov 2026, enough for the project and `node_modules`. The Android SDK and emulator are large, so keep their caches (Gradle, npm) on C: and prefer a physical phone over an emulator. Check free space before big installs. Do not put build output in git.
-- Commands to add here once the projects exist: install, start the server, run the Jest tests, start Expo, build the container.
+- Node 22 LTS is the target (`server/.nvmrc`, `engines`). Development so far ran on Node 25.3.0, where `bcrypt` and `better-sqlite3` install with prebuilt binaries.
+- `server/` and `mobile/` are separate npm packages with no root workspace. TypeScript is pinned to 6.x in both: TypeScript 7 breaks `ts-jest`.
+- Server (run from `server/`): `npm install`, `npm run dev` (watch) or `npm start`, `npm test`, `npx jest tests/auth.test.ts -t "name"` for one test, `npm run typecheck`. It listens on `PORT` (default 3000) on all interfaces and keeps its data in `exam-duties.sqlite` (`DB_FILE` overrides). It seeds two invented demo accounts: `coordinator` / `demo-coordinator-1` and `staff` / `demo-staff-1`.
+- Mobile (run from `mobile/`): `npm install`, `npx expo start`, `npx tsc --noEmit`. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to the PC's LAN address (`localhost` on a phone is the phone). Install Expo or React Native packages with `npx expo install`, never plain `npm i`, and check with `npx expo install --check`. Expo SDK 58 (React Native 0.88): the phone's Expo Go app must be current.
+- Windows Firewall may block the server port from the phone. Allow Node.js on private networks, or the app shows "Cannot reach the server".
+- APK, cloud: from `mobile/`, `npx eas-cli build --platform android --profile preview` (account `mfarhan_001`, project linked in `app.json`). The server address is baked in from `eas.json`; change `EXPO_PUBLIC_API_URL` there when the network changes. Cleartext HTTP is enabled in `app.json` for the demo server.
+- APK, local: Windows' 260 character path limit breaks the native (CMake) step when the project sits at `D:\Academics\...`. Copy `mobile/` (without `node_modules` and `android`) to a short folder such as `C:\b\m`, run `npm ci` and `npx expo prebuild --platform android --no-install` there, then `gradlew.bat assembleRelease -PreactNativeArchitectures=arm64-v8a` with `JAVA_HOME` set to Android Studio's `jbr` (JDK 21; the system Java 27 is too new) and `ANDROID_HOME` set to the SDK. Run `gradlew.bat` from PowerShell, not Git Bash. A drive made with `subst` does not work: the Expo autolinking step fails on it.
+- A cloud APK and a local APK are signed with different keys, so `adb install -r` fails between them: uninstall `com.examduties.app` first. Git Bash rewrites `/sdcard` paths, so prefix adb commands with `MSYS_NO_PATHCONV=1`.
+- Still to add: container build command (step 9).
+
+## Data model decisions (step 2)
+
+The CEP does not say these, so they are our assumptions. Change them here first.
+
+- **Time:** every time is stored as a full ISO timestamp with the fixed campus offset `+05:00` (`server/src/time.ts`). The app sends a date and an `HH:MM` 24-hour time. Overlap is `intervalsOverlap` (touching is not overlapping). The allocator must reuse it.
+- **Allocation unit:** a row in `session_rooms` (one room used by one exam, with its `invigilators_required`). One exam can use many rooms. A room holds one exam at a time: the server refuses a second exam that overlaps in the same room. If two courses ever share a room at once, this is the rule to relax (and import duplicate detection depends on it).
+- **Staff:** a `staff` row is tied one to one with a `users` login, created together in one transaction by the coordinator. Staff are switched off (`users.active = 0`), never deleted. A switched off account cannot sign in and its token stops working at once, because `requireAuth` reads the role and active flag from the database on every request.
+- **Limits:** `max_duties` (required, 0 to 50) and `max_hours` (optional). "Workload restrictions" in FR-03 is read as the hours cap. The rule module must enforce both.
+- **Availability:** stored as unavailable intervals (`staff_unavailability`). A person is available unless an interval covers the time. "All day" is midnight to midnight.
+- **Schema changes:** add a new entry at the end of `MIGRATIONS` in `server/src/migrations.ts`. Never edit one that has shipped. Demo data is only seeded into an empty database and is marked invented.
 
 ## Definition of done for any feature
 

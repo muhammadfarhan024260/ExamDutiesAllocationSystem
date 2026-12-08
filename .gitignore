@@ -45,3 +45,5 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+*.sqlite-wal
+*.sqlite-shm
