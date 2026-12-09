@@ -29,15 +29,15 @@ const loginBody = z.object({
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
 export function makeAuth(db: Db, secret: string) {
-  function login(req: Request, res: Response): void {
+  async function login(req: Request, res: Response): Promise<void> {
     const parsed = loginBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0].message });
       return;
     }
     const { username, password } = parsed.data;
-    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined;
-    const ok = bcrypt.compareSync(password, user?.password_hash ?? DUMMY_HASH);
+    const user = await db.get<UserRow>('SELECT * FROM users WHERE lower(username) = lower($1)', [username]);
+    const ok = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
     if (!user || !ok) {
       res.status(401).json({ error: LOGIN_FAILED });
       return;
@@ -50,15 +50,15 @@ export function makeAuth(db: Db, secret: string) {
     res.json({ token, user: { id: user.id, username: user.username, fullName: user.full_name, role: user.role } });
   }
 
-  function requireAuth(req: Request, res: Response, next: NextFunction): void {
+  async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
     const header = req.headers.authorization ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     try {
       const payload = jwt.verify(token, secret) as unknown as { sub: string };
       // Read the role from the database each time, so a deactivated or changed account takes effect at once.
-      const row = db.prepare('SELECT id, role, active FROM users WHERE id = ?').get(Number(payload.sub)) as
-        | { id: number; role: Role; active: number }
-        | undefined;
+      const row = await db.get<{ id: number; role: Role; active: boolean }>('SELECT id, role, active FROM users WHERE id = $1', [
+        Number(payload.sub),
+      ]);
       if (!row || !row.active) throw new Error('inactive');
       req.user = { id: row.id, role: row.role };
       next();

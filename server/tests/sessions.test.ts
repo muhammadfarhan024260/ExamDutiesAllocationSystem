@@ -1,8 +1,11 @@
 import request from 'supertest';
-import { addRoom, auth, coordinatorToken, setup } from './helpers';
+import { addRoom, auth, coordinatorToken, setup, type App } from './helpers';
 
 describe('rooms (FR-04)', () => {
-  const { app } = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
   let coordinator: string;
   beforeAll(async () => {
     coordinator = await coordinatorToken(app);
@@ -44,7 +47,10 @@ describe('rooms (FR-04)', () => {
 });
 
 describe('exam sessions with rooms and required invigilators (FR-04, FR-05)', () => {
-  const { app } = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
   let coordinator: string;
   let a: number;
   let b: number;

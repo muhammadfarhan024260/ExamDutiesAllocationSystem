@@ -1,14 +1,25 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { DEMO_USERS, openDb, seedDemoUsers } from '../src/db';
+import { DEMO_USERS, seedDemoUsers, type Db } from '../src/db';
+import { openMemoryDb } from './pglite-db';
 
-export function setup() {
-  const db = openDb(':memory:');
-  seedDemoUsers(db, 4); // low cost rounds keep the tests fast
+// One in-memory Postgres per test file, emptied before each test. Starting a new one every time would be slow.
+let shared: Promise<Db> | undefined;
+
+export async function closeShared(): Promise<void> {
+  if (shared) await (await shared).close();
+  shared = undefined;
+}
+
+export async function setup() {
+  shared ??= openMemoryDb();
+  const db = await shared;
+  await db.exec('TRUNCATE users, staff, staff_unavailability, rooms, exam_sessions, session_rooms RESTART IDENTITY CASCADE');
+  await seedDemoUsers(db, 4); // low cost rounds keep the tests fast
   return { db, app: createApp(db, 'test-secret') };
 }
 
-export type App = ReturnType<typeof setup>['app'];
+export type App = Awaited<ReturnType<typeof setup>>['app'];
 
 export async function login(app: App, username: string, password: string): Promise<string> {
   const res = await request(app).post('/auth/login').send({ username, password });

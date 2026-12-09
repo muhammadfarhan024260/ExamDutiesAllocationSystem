@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { makeAuth } from '../auth';
-import type { Db } from '../db';
+import type { Db, Queryable } from '../db';
 import { HttpError, idParam, parse } from '../http';
 import { addDays, dayStart, isRealDate, isTime, localToIso, splitIso } from '../time';
 
@@ -81,7 +81,7 @@ interface StaffRow {
   designation: string | null;
   max_duties: number;
   max_hours: number | null;
-  active: number;
+  active: boolean;
 }
 
 const STAFF_SELECT = `SELECT s.id, s.user_id, u.username, u.full_name, s.department, s.designation,
@@ -96,7 +96,7 @@ function present(r: StaffRow) {
     designation: r.designation,
     maxDuties: r.max_duties,
     maxHours: r.max_hours,
-    active: r.active === 1,
+    active: r.active,
   };
 }
 
@@ -121,99 +121,104 @@ export function staffRoutes(db: Db, auth: Auth): Router {
   const { requireAuth, requireRole } = auth;
   const coordinatorOnly = [requireAuth, requireRole('coordinator')];
 
-  function findStaff(id: number): StaffRow {
-    const row = db.prepare(`${STAFF_SELECT} WHERE s.id = ?`).get(id) as StaffRow | undefined;
+  async function findStaff(id: number, q: Queryable = db): Promise<StaffRow> {
+    const row = await q.get<StaffRow>(`${STAFF_SELECT} WHERE s.id = $1`, [id]);
     if (!row) throw new HttpError(404, 'That staff member was not found.');
     return row;
   }
 
   // A staff member may read only their own record. Ownership is checked before the record is looked up,
   // so asking for any other id gets the same refusal whether or not that id exists.
-  function readable(req: Request, id: number): StaffRow {
+  async function readable(req: Request, id: number): Promise<StaffRow> {
     if (req.user!.role !== 'coordinator') {
-      const own = db.prepare('SELECT id FROM staff WHERE user_id = ?').get(req.user!.id) as { id: number } | undefined;
+      const own = await db.get<{ id: number }>('SELECT id FROM staff WHERE user_id = $1', [req.user!.id]);
       if (!own || own.id !== id) throw new HttpError(403, 'You do not have permission to do this.');
     }
     return findStaff(id);
   }
 
-  router.get('/staff', ...coordinatorOnly, (_req, res) => {
-    const rows = db.prepare(`${STAFF_SELECT} ORDER BY u.full_name COLLATE NOCASE`).all() as StaffRow[];
+  router.get('/staff', ...coordinatorOnly, async (_req, res) => {
+    const rows = await db.all<StaffRow>(`${STAFF_SELECT} ORDER BY lower(u.full_name)`);
     res.json(rows.map(present));
   });
 
   // The signed in staff member's own record.
-  router.get('/me/staff', requireAuth, (req, res) => {
-    const row = db.prepare(`${STAFF_SELECT} WHERE s.user_id = ?`).get(req.user!.id) as StaffRow | undefined;
+  router.get('/me/staff', requireAuth, async (req, res) => {
+    const row = await db.get<StaffRow>(`${STAFF_SELECT} WHERE s.user_id = $1`, [req.user!.id]);
     if (!row) throw new HttpError(404, 'There is no staff record for this account.');
     res.json(present(row));
   });
 
   // The staff record and its login are created together or not at all.
-  router.post('/staff', ...coordinatorOnly, (req, res) => {
+  router.post('/staff', ...coordinatorOnly, async (req, res) => {
     const b = parse(createBody, req.body);
-    const taken = db.prepare('SELECT 1 FROM users WHERE username = ?').get(b.username);
+    const taken = await db.get('SELECT 1 FROM users WHERE lower(username) = lower($1)', [b.username]);
     if (taken) throw new HttpError(409, 'That username is already taken.');
-    const hash = bcrypt.hashSync(b.password, 10);
-    const id = db.transaction(() => {
-      const u = db
-        .prepare("INSERT INTO users (username, full_name, role, password_hash) VALUES (?, ?, 'staff', ?)")
-        .run(b.username, b.fullName, hash);
-      const s = db
-        .prepare('INSERT INTO staff (user_id, department, designation, max_duties, max_hours) VALUES (?, ?, ?, ?, ?)')
-        .run(u.lastInsertRowid, b.department, b.designation || null, b.maxDuties, b.maxHours ?? null);
-      return Number(s.lastInsertRowid);
-    })();
-    res.status(201).json(present(findStaff(id)));
+    const hash = await bcrypt.hash(b.password, 10);
+    const id = await db.transaction(async (tx) => {
+      const u = await tx.get<{ id: number }>(
+        "INSERT INTO users (username, full_name, role, password_hash) VALUES ($1, $2, 'staff', $3) RETURNING id",
+        [b.username, b.fullName, hash],
+      );
+      const s = await tx.get<{ id: number }>(
+        'INSERT INTO staff (user_id, department, designation, max_duties, max_hours) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+        [u!.id, b.department, b.designation || null, b.maxDuties, b.maxHours ?? null],
+      );
+      return s!.id;
+    });
+    res.status(201).json(present(await findStaff(id)));
   });
 
-  router.get('/staff/:id', requireAuth, (req, res) => {
-    res.json(present(readable(req, idParam(req.params.id, 'staff member'))));
+  router.get('/staff/:id', requireAuth, async (req, res) => {
+    res.json(present(await readable(req, idParam(req.params.id, 'staff member'))));
   });
 
-  router.patch('/staff/:id', ...coordinatorOnly, (req, res) => {
+  router.patch('/staff/:id', ...coordinatorOnly, async (req, res) => {
     const id = idParam(req.params.id, 'staff member');
-    const row = findStaff(id);
+    const row = await findStaff(id);
     const b = parse(updateBody, req.body);
     if (Object.keys(b).length === 0) throw new HttpError(400, 'There is nothing to change.');
-    db.transaction(() => {
-      if (b.fullName !== undefined) db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(b.fullName, row.user_id);
-      if (b.active !== undefined) db.prepare('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, row.user_id);
-      if (b.password !== undefined) db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(b.password, 10), row.user_id);
-      if (b.department !== undefined) db.prepare('UPDATE staff SET department = ? WHERE id = ?').run(b.department, id);
-      if (b.designation !== undefined) db.prepare('UPDATE staff SET designation = ? WHERE id = ?').run(b.designation || null, id);
-      if (b.maxDuties !== undefined) db.prepare('UPDATE staff SET max_duties = ? WHERE id = ?').run(b.maxDuties, id);
-      if (b.maxHours !== undefined) db.prepare('UPDATE staff SET max_hours = ? WHERE id = ?').run(b.maxHours, id);
-    })();
-    res.json(present(findStaff(id)));
+    const newHash = b.password !== undefined ? await bcrypt.hash(b.password, 10) : undefined;
+    await db.transaction(async (tx) => {
+      if (b.fullName !== undefined) await tx.run('UPDATE users SET full_name = $1 WHERE id = $2', [b.fullName, row.user_id]);
+      if (b.active !== undefined) await tx.run('UPDATE users SET active = $1 WHERE id = $2', [b.active, row.user_id]);
+      if (newHash !== undefined) await tx.run('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, row.user_id]);
+      if (b.department !== undefined) await tx.run('UPDATE staff SET department = $1 WHERE id = $2', [b.department, id]);
+      if (b.designation !== undefined) await tx.run('UPDATE staff SET designation = $1 WHERE id = $2', [b.designation || null, id]);
+      if (b.maxDuties !== undefined) await tx.run('UPDATE staff SET max_duties = $1 WHERE id = $2', [b.maxDuties, id]);
+      if (b.maxHours !== undefined) await tx.run('UPDATE staff SET max_hours = $1 WHERE id = $2', [b.maxHours, id]);
+    });
+    res.json(present(await findStaff(id)));
   });
 
-  router.get('/staff/:id/unavailability', requireAuth, (req, res) => {
+  router.get('/staff/:id/unavailability', requireAuth, async (req, res) => {
     const id = idParam(req.params.id, 'staff member');
-    readable(req, id);
-    const rows = db
-      .prepare('SELECT id, starts_at, ends_at, note FROM staff_unavailability WHERE staff_id = ? ORDER BY starts_at')
-      .all(id) as { id: number; starts_at: string; ends_at: string; note: string | null }[];
+    await readable(req, id);
+    const rows = await db.all<{ id: number; starts_at: string; ends_at: string; note: string | null }>(
+      'SELECT id, starts_at, ends_at, note FROM staff_unavailability WHERE staff_id = $1 ORDER BY starts_at',
+      [id],
+    );
     res.json(rows.map(presentGap));
   });
 
-  router.post('/staff/:id/unavailability', ...coordinatorOnly, (req, res) => {
+  router.post('/staff/:id/unavailability', ...coordinatorOnly, async (req, res) => {
     const id = idParam(req.params.id, 'staff member');
-    findStaff(id);
+    await findStaff(id);
     const b = parse(unavailabilityBody, req.body);
     const startsAt = b.allDay ? dayStart(b.date) : localToIso(b.date, b.start!);
     const endsAt = b.allDay ? dayStart(addDays(b.endDate ?? b.date, 1)) : localToIso(b.date, b.end!);
-    const r = db
-      .prepare('INSERT INTO staff_unavailability (staff_id, starts_at, ends_at, note) VALUES (?, ?, ?, ?)')
-      .run(id, startsAt, endsAt, b.note || null);
-    res.status(201).json(presentGap({ id: Number(r.lastInsertRowid), starts_at: startsAt, ends_at: endsAt, note: b.note || null }));
+    const r = await db.get<{ id: number }>(
+      'INSERT INTO staff_unavailability (staff_id, starts_at, ends_at, note) VALUES ($1, $2, $3, $4) RETURNING id',
+      [id, startsAt, endsAt, b.note || null],
+    );
+    res.status(201).json(presentGap({ id: r!.id, starts_at: startsAt, ends_at: endsAt, note: b.note || null }));
   });
 
-  router.delete('/staff/:id/unavailability/:gapId', ...coordinatorOnly, (req, res) => {
+  router.delete('/staff/:id/unavailability/:gapId', ...coordinatorOnly, async (req, res) => {
     const id = idParam(req.params.id, 'staff member');
     const gapId = idParam(req.params.gapId, 'entry');
-    const r = db.prepare('DELETE FROM staff_unavailability WHERE id = ? AND staff_id = ?').run(gapId, id);
-    if (r.changes === 0) throw new HttpError(404, 'That entry was not found.');
+    const changed = await db.run('DELETE FROM staff_unavailability WHERE id = $1 AND staff_id = $2', [gapId, id]);
+    if (changed === 0) throw new HttpError(404, 'That entry was not found.');
     res.status(204).end();
   });
 
