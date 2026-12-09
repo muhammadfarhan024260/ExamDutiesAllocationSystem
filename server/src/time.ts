@@ -37,6 +37,20 @@ export function splitIso(iso: string): { date: string; time: string } {
   return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
 }
 
+// Postgres sends a timestamptz as text such as "2026-12-14 04:00:00+00", in whatever time zone the
+// connection uses. This turns it back into the campus time stamp the rest of the code works with.
+const PG_TIMESTAMPTZ_RE = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)?([+-])(\d{2})(?::?(\d{2}))?$/;
+
+export function pgTimestampToCampusIso(text: string): string {
+  const m = PG_TIMESTAMPTZ_RE.exec(text);
+  if (!m) throw new Error(`Unexpected time stamp from the database: ${text}`);
+  const [, y, mo, d, h, mi, s, sign, oh, om] = m;
+  const offsetMinutes = (sign === '-' ? -1 : 1) * (Number(oh) * 60 + Number(om ?? 0));
+  const utc = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)) - offsetMinutes * 60_000;
+  const campus = new Date(utc + 5 * 60 * 60_000); // campus is UTC+05:00 all year
+  return `${campus.toISOString().slice(0, 19)}${CAMPUS_OFFSET}`;
+}
+
 // Two intervals overlap when each starts before the other ends.
 // Touching is allowed: one ending at 12:00 and another starting at 12:00 do not overlap.
 export function intervalsOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {

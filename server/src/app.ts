@@ -21,10 +21,11 @@ export function createApp(db: Db, jwtSecret: string) {
 
   app.post('/auth/login', login);
 
-  app.get('/me', requireAuth, (req, res) => {
-    const row = db.prepare('SELECT id, username, full_name, role FROM users WHERE id = ?').get(req.user!.id) as
-      | Pick<UserRow, 'id' | 'username' | 'full_name' | 'role'>
-      | undefined;
+  app.get('/me', requireAuth, async (req, res) => {
+    const row = await db.get<Pick<UserRow, 'id' | 'username' | 'full_name' | 'role'>>(
+      'SELECT id, username, full_name, role FROM users WHERE id = $1',
+      [req.user!.id],
+    );
     if (!row) {
       res.status(401).json({ error: 'Please sign in again.' });
       return;
@@ -47,7 +48,13 @@ export function createApp(db: Db, jwtSecret: string) {
       res.status(err.status).json({ error: err.message });
       return;
     }
+    // Two requests raced past a "is it taken?" check and the database's unique rule caught the second.
+    if ((err as { code?: string }).code === '23505') {
+      res.status(409).json({ error: 'That already exists.' });
+      return;
+    }
     const status = err.status && err.status < 500 ? err.status : 500;
+    if (status >= 500) console.error(err); // for the person running the server; the app only gets the plain message
     res.status(status).json({ error: status === 400 ? 'The request could not be read.' : 'Something went wrong.' });
   });
 

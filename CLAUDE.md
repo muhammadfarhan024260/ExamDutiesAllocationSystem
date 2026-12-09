@@ -35,7 +35,7 @@ These come from the author's BahriHub CLAUDE.md and apply here too.
 
 ## Stack (from the proposal; change only with the instructors)
 
-TypeScript everywhere. **Mobile:** React Native with Expo, React Navigation, a charting library, Expo modules for the file picker, PDF creation (`expo-print`), sharing (`expo-sharing`) and notifications. **Back end:** Node.js with Express, SQLite in development, bcrypt for passwords, token-based login, the `ws` library for WebSocket notifications, SheetJS and `csv-parse` for Excel and CSV. **Quality:** Jest, GitHub Actions, Docker for the back end. Planned layout:
+TypeScript everywhere. **Mobile:** React Native with Expo, React Navigation, a charting library, Expo modules for the file picker, PDF creation (`expo-print`), sharing (`expo-sharing`) and notifications. **Back end:** Node.js with Express, PostgreSQL hosted on Supabase (the `pg` library; our own login, not Supabase Auth), bcrypt for passwords, token-based login, the `ws` library for WebSocket notifications, SheetJS and `csv-parse` for Excel and CSV. **Quality:** Jest, GitHub Actions, Docker for the back end. Planned layout:
 
 ```
 mobile/      Expo app (screens, navigation, theme.ts, api client)
@@ -110,9 +110,9 @@ Numbered headings and sub headings. Times New Roman or Arial only. Text 11 or 12
 ## Environment notes
 
 - Windows. D: had about 18.8 GB free on 29 Nov 2026, enough for the project and `node_modules`. The Android SDK and emulator are large, so keep their caches (Gradle, npm) on C: and prefer a physical phone over an emulator. Check free space before big installs. Do not put build output in git.
-- Node 22 LTS is the target (`server/.nvmrc`, `engines`). Development so far ran on Node 25.3.0, where `bcrypt` and `better-sqlite3` install with prebuilt binaries.
+- Node 22 LTS is the target (`server/.nvmrc`, `engines`). `bcrypt` installs with a prebuilt binary. The database moved from SQLite to Supabase Postgres on 9 Dec 2026, so there is no native database build any more.
 - `server/` and `mobile/` are separate npm packages with no root workspace. TypeScript is pinned to 6.x in both: TypeScript 7 breaks `ts-jest`.
-- Server (run from `server/`): `npm install`, `npm run dev` (watch) or `npm start`, `npm test`, `npx jest tests/auth.test.ts -t "name"` for one test, `npm run typecheck`. It listens on `PORT` (default 3000) on all interfaces and keeps its data in `exam-duties.sqlite` (`DB_FILE` overrides). It seeds two invented demo accounts: `coordinator` / `demo-coordinator-1` and `staff` / `demo-staff-1`.
+- Server (run from `server/`): `npm install`, `npm run dev` (watch) or `npm start`, `npm test` (needs no database: the tests run PostgreSQL in memory with PGlite), `npm test -- tests/auth.test.ts -t "name"` for one test, `npm run typecheck`. Settings come from one `.env` in the project root (copy `.env.example`; `DATABASE_URL` is the Supabase connection string). It listens on `PORT` (default 3000) on all interfaces. On start it applies pending migrations, then seeds two invented demo accounts: `coordinator` / `demo-coordinator-1` and `staff` / `demo-staff-1`.
 - Mobile (run from `mobile/`): `npm install`, `npx expo start`, `npx tsc --noEmit`. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to the PC's LAN address (`localhost` on a phone is the phone). Install Expo or React Native packages with `npx expo install`, never plain `npm i`, and check with `npx expo install --check`. Expo SDK 58 (React Native 0.88): the phone's Expo Go app must be current.
 - Windows Firewall may block the server port from the phone. Allow Node.js on private networks, or the app shows "Cannot reach the server".
 - APK, cloud: from `mobile/`, `npx eas-cli build --platform android --profile preview` (account `mfarhan_001`, project linked in `app.json`). The server address is baked in from `eas.json`; change `EXPO_PUBLIC_API_URL` there when the network changes. Cleartext HTTP is enabled in `app.json` for the demo server.
@@ -129,7 +129,7 @@ The CEP does not say these, so they are our assumptions. Change them here first.
 - **Staff:** a `staff` row is tied one to one with a `users` login, created together in one transaction by the coordinator. Staff are switched off (`users.active = 0`), never deleted. A switched off account cannot sign in and its token stops working at once, because `requireAuth` reads the role and active flag from the database on every request.
 - **Limits:** `max_duties` (required, 0 to 50) and `max_hours` (optional). "Workload restrictions" in FR-03 is read as the hours cap. The rule module must enforce both.
 - **Availability:** stored as unavailable intervals (`staff_unavailability`). A person is available unless an interval covers the time. "All day" is midnight to midnight.
-- **Schema changes:** add a new entry at the end of `MIGRATIONS` in `server/src/migrations.ts`. Never edit one that has shipped. Demo data is only seeded into an empty database and is marked invented.
+- **Schema changes:** add a new entry at the end of `MIGRATIONS` in `server/src/migrations.ts` (PostgreSQL SQL, applied versions are listed in `schema_migrations`). Never edit one that has shipped. **Every new table must `ENABLE ROW LEVEL SECURITY` in the same migration**: Supabase serves `public` tables to anyone holding the anon key, and with RLS on and no policies they see nothing. Use `$1, $2` placeholders and `await` every query. Demo data is only seeded into an empty database and is marked invented.
 
 ## Definition of done for any feature
 

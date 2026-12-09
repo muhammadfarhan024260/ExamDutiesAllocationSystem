@@ -1,8 +1,13 @@
 import request from 'supertest';
-import { addStaff, auth, coordinatorToken, login, setup, staffBody } from './helpers';
+import type { Db } from '../src/db';
+import { addStaff, auth, coordinatorToken, login, setup, staffBody, type App } from './helpers';
 
 describe('staff records and their logins (FR-01, FR-02, FR-03)', () => {
-  const { db, app } = setup();
+  let db: Db;
+  let app: App;
+  beforeAll(async () => {
+    ({ db, app } = await setup());
+  });
   let coordinator: string;
   beforeAll(async () => {
     coordinator = await coordinatorToken(app);
@@ -19,8 +24,8 @@ describe('staff records and their logins (FR-01, FR-02, FR-03)', () => {
     expect(me.body.id).toBe(res.body.id);
   });
 
-  it('stores only a hash of the password', () => {
-    const row = db.prepare('SELECT password_hash FROM users WHERE username = ?').get('test-teacher') as { password_hash: string };
+  it('stores only a hash of the password', async () => {
+    const row = (await db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE username = $1', ['test-teacher']))!;
     expect(row.password_hash).not.toBe('a-long-password');
     expect(row.password_hash).toMatch(/^\$2[aby]\$/);
   });
@@ -86,17 +91,18 @@ describe('staff records and their logins (FR-01, FR-02, FR-03)', () => {
   it('leaves no login behind when the staff record is refused', async () => {
     const bad = await addStaff(app, coordinator, { username: 'orphan-check', maxDuties: -5 });
     expect(bad.status).toBe(400);
-    expect(db.prepare('SELECT 1 FROM users WHERE username = ?').get('orphan-check')).toBeUndefined();
+    expect(await db.get('SELECT 1 FROM users WHERE username = $1', ['orphan-check'])).toBeUndefined();
     const retry = await addStaff(app, coordinator, { username: 'orphan-check' });
     expect(retry.status).toBe(201);
   });
 
   it('rolls back the login if the staff record cannot be written', async () => {
-    db.exec('CREATE TRIGGER block_staff BEFORE INSERT ON staff BEGIN SELECT RAISE(ABORT, \'blocked\'); END;');
+    await db.exec(`CREATE FUNCTION block_staff() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'blocked'; END $$ LANGUAGE plpgsql;
+                   CREATE TRIGGER block_staff BEFORE INSERT ON staff FOR EACH ROW EXECUTE FUNCTION block_staff();`);
     const res = await addStaff(app, coordinator, { username: 'rolled-back' });
-    db.exec('DROP TRIGGER block_staff');
+    await db.exec('DROP TRIGGER block_staff ON staff; DROP FUNCTION block_staff();');
     expect(res.status).toBe(500);
-    expect(db.prepare('SELECT 1 FROM users WHERE username = ?').get('rolled-back')).toBeUndefined();
+    expect(await db.get('SELECT 1 FROM users WHERE username = $1', ['rolled-back'])).toBeUndefined();
   });
 
   it('updates limits and details, and rejects an empty or invalid update', async () => {
@@ -121,7 +127,10 @@ describe('staff records and their logins (FR-01, FR-02, FR-03)', () => {
 });
 
 describe('staff permissions are enforced on the server', () => {
-  const { app } = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
   let coordinator: string;
   let teacher: string;
   let otherId: number;
@@ -167,7 +176,10 @@ describe('staff permissions are enforced on the server', () => {
 });
 
 describe('deactivating a staff member', () => {
-  const { app } = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
 
   it('stops them signing in and cuts off a token they already hold', async () => {
     const coordinator = await coordinatorToken(app);
@@ -199,7 +211,10 @@ describe('deactivating a staff member', () => {
 });
 
 describe('availability (FR-02)', () => {
-  const { app } = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
   let coordinator: string;
   let id: number;
 

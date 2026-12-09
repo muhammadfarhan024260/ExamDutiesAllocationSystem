@@ -1,23 +1,20 @@
 import request from 'supertest';
-import { createApp } from '../src/app';
-import { openDb, seedDemoUsers, DEMO_USERS } from '../src/db';
+import { DEMO_USERS } from '../src/db';
+import { setup, type App } from './helpers';
 
 const coordinator = DEMO_USERS[0];
 const staff = DEMO_USERS[1];
 
-function setup() {
-  const db = openDb(':memory:');
-  seedDemoUsers(db, 4); // low cost rounds keep the tests fast
-  return createApp(db, 'test-secret');
-}
-
-async function tokenFor(app: ReturnType<typeof setup>, u: { username: string; password: string }) {
+async function tokenFor(app: App, u: { username: string; password: string }) {
   const res = await request(app).post('/auth/login').send({ username: u.username, password: u.password });
   return res.body.token as string;
 }
 
 describe('login', () => {
-  const app = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
 
   it('signs in a coordinator and returns the role', async () => {
     const res = await request(app).post('/auth/login').send({ username: coordinator.username, password: coordinator.password });
@@ -72,7 +69,10 @@ describe('login', () => {
 });
 
 describe('permissions are enforced on the server', () => {
-  const app = setup();
+  let app: App;
+  beforeAll(async () => {
+    ({ app } = await setup());
+  });
 
   it('lets a coordinator reach a coordinator route', async () => {
     const token = await tokenFor(app, coordinator);
