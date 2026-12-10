@@ -99,6 +99,10 @@ export class DraftRoster {
     return { seats: this.seats, duties: this.duties };
   }
 
+  get isSealed(): boolean {
+    return this.sealed;
+  }
+
   // Called once the roster is published: the draft cannot be edited from then on.
   seal(): void {
     this.sealed = true;

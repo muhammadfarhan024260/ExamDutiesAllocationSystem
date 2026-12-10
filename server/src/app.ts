@@ -3,11 +3,16 @@ import express from 'express';
 import { makeAuth } from './auth';
 import type { Db, UserRow } from './db';
 import { HttpError } from './http';
+import { interimRules, type RulesFactory } from './roster/interim-rules';
+import { PublishedRosterError, RosterEditError, RosterRuleError } from './roster';
+import { rosterRoutes } from './routes/rosters';
 import { roomRoutes } from './routes/rooms';
 import { sessionRoutes } from './routes/sessions';
 import { staffRoutes } from './routes/staff';
 
-export function createApp(db: Db, jwtSecret: string) {
+// `rules` answers "may this person take this duty?" for roster edits. It defaults to the interim stand-in
+// until Module 2's rule module replaces it.
+export function createApp(db: Db, jwtSecret: string, options: { rules?: RulesFactory } = {}) {
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
@@ -41,9 +46,23 @@ export function createApp(db: Db, jwtSecret: string) {
   app.use(staffRoutes(db, auth));
   app.use(roomRoutes(db, auth));
   app.use(sessionRoutes(db, auth));
+  app.use(rosterRoutes(db, auth, options.rules ?? interimRules));
 
   // Malformed JSON and other unexpected errors: a plain message, no stack trace.
   app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    // A roster rule said no: the plain reasons go back as written, with 409 for "this conflicts".
+    if (err instanceof RosterRuleError) {
+      res.status(409).json({ error: err.message, reasons: err.reasons });
+      return;
+    }
+    if (err instanceof PublishedRosterError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
+    if (err instanceof RosterEditError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
     if (err instanceof HttpError) {
       res.status(err.status).json({ error: err.message });
       return;

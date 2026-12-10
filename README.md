@@ -38,8 +38,8 @@ Supabase**, so all three of us share one database and the project uses a databas
 2. Copy `.env.example` to `.env` in the project root.
 3. In the Supabase dashboard, press **Connect** and copy the **Session pooler** connection string into
    `DATABASE_URL`. Put your database password in place of `[YOUR-PASSWORD]`.
-4. Optionally fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY` from Project Settings, API Keys.
-5. Never commit `.env`. Never put `SUPABASE_SERVICE_ROLE_KEY` in `mobile/`: it bypasses every security rule.
+4. Optionally fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from Project Settings, API Keys.
+5. Never commit `.env`. Never put `SUPABASE_SECRET_KEY` in `mobile/`: it bypasses every security rule.
 
 ## Run it
 
