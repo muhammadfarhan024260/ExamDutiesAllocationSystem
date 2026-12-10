@@ -2,7 +2,7 @@ import type { Db } from '../db';
 import { HttpError } from '../http';
 import { publishDraft, reviseFrom } from './book';
 import { noticeLines } from './diff';
-import type { DraftRoster } from './draft';
+import { DraftRoster } from './draft';
 import type { RulesFactory } from './interim-rules';
 import {
   createDraft,
@@ -16,7 +16,7 @@ import {
   saveDraft,
   userIdsOfStaff,
 } from './store';
-import type { RuleChecker } from './types';
+import type { Duty, RuleChecker } from './types';
 
 export interface EditResult {
   status: 'draft' | 'published';
@@ -81,5 +81,23 @@ export async function publishRoster(db: Db, rosterId: number, userId: number): P
     await tx.run("UPDATE rosters SET status = 'published' WHERE id = $1", [rosterId]);
     await tx.run('DELETE FROM roster_seats WHERE roster_id = $1', [rosterId]); // its duties go with it
     return snapshot.version;
+  });
+}
+
+// For the allocation engine (Module 2). Loads a whole allocation into a draft in one go, replacing the duties
+// that were there. Every duty goes through the same RuleChecker as a manual edit, in the order given, so an
+// allocation can never save what a person could not have saved by hand. If one duty is refused, nothing is
+// saved and the refusal's reasons come back. Seats that get no one stay as visible vacancies.
+// Only a draft is loaded this way. A published roster changes one duty at a time, so every change is logged.
+export async function applyAllocation(db: Db, rosterId: number, rulesFor: RulesFactory, duties: readonly Duty[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    const roster = await findRoster(tx, rosterId, true);
+    if (roster.status !== 'draft') {
+      throw new HttpError(409, 'An allocation can only be loaded into a draft. Change a published roster one duty at a time.');
+    }
+    const fresh = new DraftRoster((await loadDraft(tx, rosterId)).seats);
+    const rules = await rulesFor(tx, fresh.seats);
+    for (const duty of duties) fresh.assign(duty.staffId, duty.sessionRoomId, rules);
+    await saveDraft(tx, rosterId, fresh);
   });
 }

@@ -5,7 +5,7 @@ import type { Db } from '../db';
 import { HttpError, idParam, parse } from '../http';
 import { rosterCsv } from '../roster/csv';
 import type { RulesFactory } from '../roster/interim-rules';
-import { createRoster, editRoster, publishRoster } from '../roster/service';
+import { applyAllocation, createRoster, editRoster, publishRoster } from '../roster/service';
 import { findRoster, listVersions, loadDraft, loadLatest, loadVersion, staffNames, type RosterRow } from '../roster/store';
 import type { RosterData } from '../roster/types';
 import { byDate, byRoom, byStaff, seatViews } from '../roster/views';
@@ -18,6 +18,7 @@ const id = (what: string) => z.number({ error: `Choose ${what}.` }).int(`Choose 
 
 const createBody = z.object({ name: nameField });
 const dutyBody = z.object({ staffId: id('a staff member'), sessionRoomId: id('a room and exam') });
+const allocationBody = z.object({ duties: z.array(dutyBody, { error: 'Send the duties as a list.' }).max(5000, 'That is too many duties.') });
 const replaceBody = z.object({ sessionRoomId: id('a room and exam'), fromStaffId: id('the person to replace'), toStaffId: id('the new person') });
 const viewQuery = z.object({
   by: z.enum(['staff', 'date', 'room'], { error: 'Choose staff, date or room.' }).default('staff'),
@@ -82,6 +83,15 @@ export function rosterRoutes(db: Db, auth: Auth, rulesFor: RulesFactory): Router
     const b = parse(dutyBody, req.body);
     const result = await editRoster(db, rosterId, req.user!.id, rulesFor, (draft, rules) => draft.assign(b.staffId, b.sessionRoomId, rules));
     res.status(201).json(await respond(rosterId, result));
+  });
+
+  // Load a whole allocation into a draft (what the allocation engine produces). Replaces the draft's duties.
+  // Every duty is rule checked like a manual one. One refusal and nothing is saved.
+  router.put('/rosters/:id/allocation', ...coordinatorOnly, async (req, res) => {
+    const rosterId = idParam(req.params.id, 'roster');
+    const b = parse(allocationBody, req.body);
+    await applyAllocation(db, rosterId, rulesFor, b.duties);
+    res.json(await respond(rosterId, {}));
   });
 
   router.delete('/rosters/:id/duties/:sessionRoomId/:staffId', ...coordinatorOnly, async (req, res) => {

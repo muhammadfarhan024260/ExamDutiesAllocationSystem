@@ -488,3 +488,84 @@ describe("a staff member's own duties (FR-10)", () => {
     expect((await get('/me/duties')).status).toBe(404); // the coordinator has no staff record
   });
 });
+
+// What Module 2's allocation engine will call to save its result.
+describe('loading an allocation into a draft', () => {
+  const put = (duties: unknown, id = rosterId, token = coordinator) => request(app).put(`/rosters/${id}/allocation`).set(auth(token)).send({ duties });
+  const names = async () => (await get(`/rosters/${rosterId}`)).body.seats.map((s: { staff: { name: string }[] }) => s.staff.length);
+
+  it('saves a full allocation in one call and the roster is complete', async () => {
+    const res = await put([
+      { staffId: staff.ayesha, sessionRoomId: seat.one },
+      { staffId: staff.chand, sessionRoomId: seat.one },
+      { staffId: staff.dilshad, sessionRoomId: seat.two },
+      { staffId: staff.bilal, sessionRoomId: seat.three },
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.roster).toMatchObject({ status: 'draft', vacancies: 0, complete: true });
+  });
+
+  it('replaces what was there, and leaves unfilled seats as vacancies', async () => {
+    await assign(staff.ayesha, seat.one);
+    await assign(staff.bilal, seat.three);
+    const res = await put([{ staffId: staff.chand, sessionRoomId: seat.two }]);
+    expect(res.status).toBe(200);
+    expect(res.body.roster.vacancies).toBe(3);
+    expect(await names()).toEqual([0, 1, 0]);
+  });
+
+  it('an empty allocation clears the draft', async () => {
+    await assign(staff.ayesha, seat.one);
+    expect((await put([])).body.roster.vacancies).toBe(4);
+  });
+
+  it('refuses an allocation that breaks a rule, with the reasons, and saves nothing', async () => {
+    await assign(staff.dilshad, seat.three);
+    // Ayesha on exam 1 and exam 2 overlap (11:00 to 12:00)
+    const res = await put([
+      { staffId: staff.chand, sessionRoomId: seat.one },
+      { staffId: staff.ayesha, sessionRoomId: seat.one },
+      { staffId: staff.ayesha, sessionRoomId: seat.two },
+    ]);
+    expect(res.status).toBe(409);
+    expect(res.body.reasons.join(' ')).toMatch(/Ayesha Khan \(invented\) is already on duty .* at the same time/);
+    expect(await names()).toEqual([0, 0, 1]); // the earlier duty is untouched
+  });
+
+  it('refuses a person over their maximum duties', async () => {
+    const res = await put([
+      { staffId: staff.bilal, sessionRoomId: seat.one },
+      { staffId: staff.bilal, sessionRoomId: seat.three },
+    ]);
+    expect(res.status).toBe(409);
+    expect(res.body.reasons.join(' ')).toMatch(/maximum of 1 duties/);
+  });
+
+  it('refuses the same person twice on one duty, a room that is full, and unknown seats', async () => {
+    const twice = await put([{ staffId: staff.ayesha, sessionRoomId: seat.three }, { staffId: staff.ayesha, sessionRoomId: seat.three }]);
+    expect(twice.status).toBe(400);
+    const full = await put([{ staffId: staff.ayesha, sessionRoomId: seat.three }, { staffId: staff.chand, sessionRoomId: seat.three }]);
+    expect(full.status).toBe(400);
+    expect((await put([{ staffId: staff.ayesha, sessionRoomId: 99999 }])).status).toBe(400);
+  });
+
+  it('refuses a bad body', async () => {
+    expect((await request(app).put(`/rosters/${rosterId}/allocation`).set(auth(coordinator)).send({})).status).toBe(400);
+    expect((await put([{ staffId: 'x', sessionRoomId: seat.one }])).status).toBe(400);
+  });
+
+  it('only loads into a draft: a published roster is changed one duty at a time', async () => {
+    await assign(staff.ayesha, seat.one);
+    await post(`/rosters/${rosterId}/publish`);
+    const res = await put([{ staffId: staff.chand, sessionRoomId: seat.one }]);
+    expect(res.status).toBe(409);
+    expect((await get(`/rosters/${rosterId}/versions`)).body).toHaveLength(1);
+  });
+
+  it('is for the coordinator only', async () => {
+    const token = await login(app, 'ayesha', 'a-long-password');
+    expect((await put([], rosterId, token)).status).toBe(403);
+    expect((await request(app).put(`/rosters/${rosterId}/allocation`).send({ duties: [] })).status).toBe(401);
+    expect((await put([], 9999)).status).toBe(404);
+  });
+});

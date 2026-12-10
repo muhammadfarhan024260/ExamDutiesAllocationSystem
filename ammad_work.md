@@ -69,11 +69,11 @@ the same moment cannot take the same version number.
 A published edit also writes one notice per affected person (the one who left and the one who arrived).
 The WebSocket push is still to do; the notices are already stored for it.
 
-Tests: `server/tests/rosters.test.ts` (40, through the API) and `roster-views.test.ts` (14). They cover the
+Tests: `server/tests/rosters.test.ts` (49, through the API) and `roster-views.test.ts` (14). They cover the
 required scenarios: a conflicting replacement and how it is refused, overlapping times with different start
 times, an unavailable person, the maximum duties and hours, workload totals, and the read-only triggers.
 
-Server tests in total: 163 pass (`cd server && npm test`).
+Server tests in total: 172 pass (`cd server && npm test`).
 
 ## For Shafaq (Module 2): the rule checker I need
 
@@ -96,6 +96,33 @@ type RuleResult = { allowed: true } | { allowed: false; reasons: string[] };
   maximum duties, maximum hours). When your module is ready, pass it to `createApp(db, secret, { rules })`
   and delete that file. A test already shows another rule module plugging in this way.
 - The factory type is `RulesFactory` in `interim-rules.ts`: it gets the roster's seats and returns a `RuleChecker`.
+
+### Saving your allocation into a roster
+
+You do not need to touch my tables. After your strategy has produced duties, call this (a service function,
+`server/src/roster/service.ts`):
+
+```ts
+await applyAllocation(db, rosterId, rulesFor, duties); // duties: { staffId, sessionRoomId }[]
+```
+
+- It replaces the duties of a **draft** in one transaction. A published roster is refused (409): those change
+  one duty at a time, so every change is logged and the affected staff are told.
+- Each duty goes through the same `RuleChecker` as a manual edit, in the order given. If one is refused,
+  nothing is saved and the refusal comes back with its reasons. So the allocator cannot save what a person
+  could not have saved by hand.
+- Seats you leave unfilled stay as visible vacancies. Say why in your own report, with the constraints.
+- There is also a route for it, `PUT /rosters/:id/allocation` with `{ "duties": [...] }` (coordinator only).
+- To read the draft for your engine: `const data = (await loadDraft(db, rosterId)).toData()` gives `seats` and
+  `duties` (`store.ts`).
+
+### What-if and Find Best Replacement
+
+- **What-if (FR-15):** `draft.clone()` is a deep copy with no change history. Run your strategy on the copy;
+  the real draft is untouched. Only call `applyAllocation` if the coordinator accepts it.
+- **Find Best Replacement (FR-17):** for a duty being replaced, call `rules.check(candidateId, sessionRoomId, dutiesWithoutTheLeavingPerson)`
+  for each candidate. That is exactly what `draft.replace(...)` does when the coordinator confirms, so the
+  list you show and the check that saves can never disagree. The ranking is yours.
 
 ## Next (my side)
 
