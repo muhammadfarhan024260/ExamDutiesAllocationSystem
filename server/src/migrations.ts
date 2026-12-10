@@ -72,6 +72,119 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE rooms ENABLE ROW LEVEL SECURITY;
    ALTER TABLE exam_sessions ENABLE ROW LEVEL SECURITY;
    ALTER TABLE session_rooms ENABLE ROW LEVEL SECURITY;`,
+
+  // 3: rosters (Module 3). A roster is first an editable draft, then published as numbered, read-only versions.
+  `CREATE TABLE rosters (
+     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     name TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+     created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+   );
+
+   -- The draft. Each seat is a copy of one room of one exam as it was when the draft was made, so a later
+   -- edit to the timetable does not silently change a roster. Both tables are editable until publishing.
+   CREATE TABLE roster_seats (
+     roster_id INTEGER NOT NULL REFERENCES rosters(id) ON DELETE CASCADE,
+     session_room_id INTEGER NOT NULL,
+     session_id INTEGER NOT NULL,
+     course_name TEXT NOT NULL,
+     course_code TEXT,
+     room_name TEXT NOT NULL,
+     starts_at TIMESTAMPTZ NOT NULL,
+     ends_at TIMESTAMPTZ NOT NULL,
+     required INTEGER NOT NULL CHECK (required >= 1),
+     CHECK (ends_at > starts_at),
+     PRIMARY KEY (roster_id, session_room_id)
+   );
+   CREATE TABLE roster_duties (
+     roster_id INTEGER NOT NULL,
+     session_room_id INTEGER NOT NULL,
+     staff_id INTEGER NOT NULL REFERENCES staff(id) ON DELETE RESTRICT,
+     PRIMARY KEY (roster_id, session_room_id, staff_id),
+     FOREIGN KEY (roster_id, session_room_id) REFERENCES roster_seats(roster_id, session_room_id) ON DELETE CASCADE
+   );
+
+   -- Published versions. Rows here are never updated or deleted (see the trigger below). A change makes a new version.
+   CREATE TABLE roster_versions (
+     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     roster_id INTEGER NOT NULL REFERENCES rosters(id) ON DELETE RESTRICT,
+     version INTEGER NOT NULL CHECK (version >= 1),
+     published_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+     published_at TIMESTAMPTZ NOT NULL,
+     UNIQUE (roster_id, version)
+   );
+   CREATE TABLE roster_version_seats (
+     version_id INTEGER NOT NULL REFERENCES roster_versions(id) ON DELETE RESTRICT,
+     session_room_id INTEGER NOT NULL,
+     session_id INTEGER NOT NULL,
+     course_name TEXT NOT NULL,
+     course_code TEXT,
+     room_name TEXT NOT NULL,
+     starts_at TIMESTAMPTZ NOT NULL,
+     ends_at TIMESTAMPTZ NOT NULL,
+     required INTEGER NOT NULL CHECK (required >= 1),
+     PRIMARY KEY (version_id, session_room_id)
+   );
+   CREATE TABLE roster_version_duties (
+     version_id INTEGER NOT NULL,
+     session_room_id INTEGER NOT NULL,
+     staff_id INTEGER NOT NULL REFERENCES staff(id) ON DELETE RESTRICT,
+     PRIMARY KEY (version_id, session_room_id, staff_id),
+     FOREIGN KEY (version_id, session_room_id) REFERENCES roster_version_seats(version_id, session_room_id) ON DELETE RESTRICT
+   );
+   CREATE INDEX idx_version_duties_staff ON roster_version_duties(staff_id);
+
+   -- Who changed what and when, after publishing.
+   CREATE TABLE roster_changes (
+     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     roster_id INTEGER NOT NULL REFERENCES rosters(id) ON DELETE RESTRICT,
+     version INTEGER NOT NULL,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+     at TIMESTAMPTZ NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('publish', 'assign', 'unassign', 'replace')),
+     session_room_id INTEGER,
+     staff_id INTEGER REFERENCES staff(id) ON DELETE RESTRICT,
+     from_staff_id INTEGER REFERENCES staff(id) ON DELETE RESTRICT,
+     to_staff_id INTEGER REFERENCES staff(id) ON DELETE RESTRICT
+   );
+   CREATE INDEX idx_roster_changes_roster ON roster_changes(roster_id, id);
+
+   -- A staff member is told when their published duties change. Only read_at ever changes.
+   CREATE TABLE notifications (
+     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+     roster_id INTEGER NOT NULL REFERENCES rosters(id) ON DELETE RESTRICT,
+     version INTEGER NOT NULL,
+     message TEXT NOT NULL,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     read_at TIMESTAMPTZ
+   );
+   CREATE INDEX idx_notifications_user ON notifications(user_id, id);
+
+   -- Published rosters are read-only in the database itself, not only in the code.
+   CREATE FUNCTION reject_published_change() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     RAISE EXCEPTION 'A published roster cannot be changed. Make a new version instead.';
+   END;
+   $$;
+   CREATE TRIGGER roster_versions_read_only BEFORE UPDATE OR DELETE ON roster_versions
+     FOR EACH ROW EXECUTE FUNCTION reject_published_change();
+   CREATE TRIGGER roster_version_seats_read_only BEFORE UPDATE OR DELETE ON roster_version_seats
+     FOR EACH ROW EXECUTE FUNCTION reject_published_change();
+   CREATE TRIGGER roster_version_duties_read_only BEFORE UPDATE OR DELETE ON roster_version_duties
+     FOR EACH ROW EXECUTE FUNCTION reject_published_change();
+   CREATE TRIGGER roster_changes_read_only BEFORE UPDATE OR DELETE ON roster_changes
+     FOR EACH ROW EXECUTE FUNCTION reject_published_change();
+
+   ALTER TABLE rosters ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE roster_seats ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE roster_duties ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE roster_versions ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE roster_version_seats ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE roster_version_duties ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE roster_changes ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;`,
 ];
 
 // Any fixed number will do: it makes two servers starting at the same moment take turns migrating.

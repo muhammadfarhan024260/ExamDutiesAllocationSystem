@@ -12,6 +12,27 @@ export interface Actor {
 export interface Revision {
   snapshot: PublishedSnapshot;
   changes: DutyChange[]; // the people whose duties changed, to notify
+  entries: ChangeEntry[]; // the change log lines this revision adds
+}
+
+// Publishes a draft as version 1: a deep frozen snapshot. The draft is sealed and cannot be edited again.
+export function publishDraft(draft: DraftRoster, actor: Actor): { snapshot: PublishedSnapshot; entries: ChangeEntry[] } {
+  if (draft.isSealed) throw new PublishedRosterError();
+  const snapshot = freezeSnapshot(1, actor, draft.toData());
+  draft.seal();
+  return { snapshot, entries: stamp(1, actor, [{ kind: 'publish' }]) };
+}
+
+// Applies `edit` to a copy of a published version and returns it as the next version.
+// The version it was made from is never touched. If the edit is refused, or changes nothing, nothing is made.
+export function reviseFrom(prev: PublishedSnapshot, actor: Actor, edit: (draft: DraftRoster) => void): Revision {
+  const copy = DraftRoster.from(prev);
+  edit(copy);
+  const ops = copy.changes;
+  if (ops.length === 0) throw new RosterEditError('Nothing was changed.');
+  const snapshot = freezeSnapshot(prev.version + 1, actor, copy.toData());
+  copy.seal(); // the copy cannot be edited again after it was published
+  return { snapshot, changes: dutyChanges(prev, snapshot), entries: stamp(snapshot.version, actor, ops) };
 }
 
 // One roster through its life: an editable draft, then published versions.
@@ -56,36 +77,26 @@ export class RosterBook {
   }
 
   publish(actor: Actor): PublishedSnapshot {
-    const draft = this.draft;
-    const snapshot = freezeSnapshot(1, actor, draft.toData());
-    draft.seal();
+    const { snapshot, entries } = publishDraft(this.draft, actor);
     this.working = null;
     this.snapshots.push(snapshot);
-    this.record(1, actor, [{ kind: 'publish' }]);
+    this.log.push(...entries);
     return snapshot;
   }
 
-  // Applies `edit` to a copy of the latest version and publishes the result as the next version.
   // If the edit is refused, or changes nothing, no version and no log entry is made.
   revise(actor: Actor, edit: (draft: DraftRoster) => void): Revision {
     const prev = this.latest;
     if (!prev) throw new RosterEditError('Publish the roster first. A draft can be edited directly.');
-    const copy = DraftRoster.from(prev);
-    edit(copy);
-    const ops = copy.changes;
-    if (ops.length === 0) throw new RosterEditError('Nothing was changed.');
-    const snapshot = freezeSnapshot(prev.version + 1, actor, copy.toData());
-    copy.seal(); // the copy cannot be edited again after it was published
-    this.snapshots.push(snapshot);
-    this.record(snapshot.version, actor, ops);
-    return { snapshot, changes: dutyChanges(prev, snapshot) };
+    const revision = reviseFrom(prev, actor, edit);
+    this.snapshots.push(revision.snapshot);
+    this.log.push(...revision.entries);
+    return revision;
   }
+}
 
-  private record(version: number, actor: Actor, ops: ChangeOp[]): void {
-    for (const op of ops) {
-      this.log.push(deepFreeze({ version, userId: actor.userId, at: actor.at, op: { ...op } }));
-    }
-  }
+function stamp(version: number, actor: Actor, ops: ChangeOp[]): ChangeEntry[] {
+  return ops.map((op) => deepFreeze({ version, userId: actor.userId, at: actor.at, op: { ...op } }));
 }
 
 function freezeSnapshot(version: number, actor: Actor, data: RosterData): PublishedSnapshot {

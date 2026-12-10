@@ -14,7 +14,7 @@ export async function closeShared(): Promise<void> {
 export async function setup() {
   shared ??= openMemoryDb();
   const db = await shared;
-  await db.exec('TRUNCATE users, staff, staff_unavailability, rooms, exam_sessions, session_rooms RESTART IDENTITY CASCADE');
+  await db.exec('TRUNCATE users, staff, staff_unavailability, rooms, exam_sessions, session_rooms, rosters, roster_seats, roster_duties, roster_versions, roster_version_seats, roster_version_duties, roster_changes, notifications RESTART IDENTITY CASCADE');
   await seedDemoUsers(db, 4); // low cost rounds keep the tests fast
   return { db, app: createApp(db, 'test-secret') };
 }
