@@ -3,7 +3,7 @@ import { HttpError } from '../http';
 import { publishDraft, reviseFrom } from './book';
 import { noticeLines } from './diff';
 import { DraftRoster } from './draft';
-import type { RulesFactory } from './interim-rules';
+import type { RulesFactory } from '../allocation/rules';
 import {
   createDraft,
   currentSeats,

@@ -3,15 +3,14 @@ import express from 'express';
 import { makeAuth } from './auth';
 import type { Db, UserRow } from './db';
 import { HttpError } from './http';
-import { interimRules, type RulesFactory } from './roster/interim-rules';
+import { ruleChecker, type RulesFactory } from './allocation/rules';
 import { PublishedRosterError, RosterEditError, RosterRuleError } from './roster';
 import { rosterRoutes } from './routes/rosters';
 import { roomRoutes } from './routes/rooms';
 import { sessionRoutes } from './routes/sessions';
 import { staffRoutes } from './routes/staff';
 
-// `rules` answers "may this person take this duty?" for roster edits. It defaults to the interim stand-in
-// until Module 2's rule module replaces it.
+// `rules` answers "may this person take this duty?" for roster edits.
 export function createApp(db: Db, jwtSecret: string, options: { rules?: RulesFactory } = {}) {
   const app = express();
   app.use(cors());
@@ -46,7 +45,7 @@ export function createApp(db: Db, jwtSecret: string, options: { rules?: RulesFac
   app.use(staffRoutes(db, auth));
   app.use(roomRoutes(db, auth));
   app.use(sessionRoutes(db, auth));
-  app.use(rosterRoutes(db, auth, options.rules ?? interimRules));
+  app.use(rosterRoutes(db, auth, options.rules ?? ruleChecker));
 
   // Malformed JSON and other unexpected errors: a plain message, no stack trace.
   app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

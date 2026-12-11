@@ -4,7 +4,7 @@ import type { makeAuth } from '../auth';
 import type { Db } from '../db';
 import { HttpError, idParam, parse } from '../http';
 import { rosterCsv } from '../roster/csv';
-import type { RulesFactory } from '../roster/interim-rules';
+import type { RulesFactory } from '../allocation/rules';
 import { applyAllocation, createRoster, editRoster, publishRoster } from '../roster/service';
 import { findRoster, listVersions, loadDraft, loadLatest, loadVersion, staffNames, type RosterRow } from '../roster/store';
 import type { RosterData } from '../roster/types';
