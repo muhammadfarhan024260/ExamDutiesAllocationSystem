@@ -1,4 +1,4 @@
-import { summarizeAllocation, type StrategyComparisonResult } from './compare';
+import { proposedDutiesFor, summarizeAllocation, type StrategyComparisonResult } from './compare';
 import { createRuleCheckerFromStaff } from './rules';
 import type { AllocationStrategy } from './strategy';
 import type { AllocationInput, AllocationResult } from './types';
@@ -176,9 +176,6 @@ export function runWhatIf(
       workloadSpreadChange: roundHours(scenario.workloadSpread - baseline.workloadSpread),
     },
     removedDuties,
-    proposedDuties: [
-      ...scenarioInput.existingDuties.map((duty) => ({ ...duty })),
-      ...scenarioAllocation.duties.map((duty) => ({ ...duty })),
-    ],
+    proposedDuties: proposedDutiesFor(scenarioInput, scenarioAllocation),
   };
 }

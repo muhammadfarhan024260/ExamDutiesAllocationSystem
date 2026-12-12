@@ -17,6 +17,7 @@ export interface StrategyComparisonResult {
   vacancies: AllocationVacancy[];
   workload: WorkloadSummary[];
   workloadSpread: number;
+  proposedDuties: Duty[];
 }
 
 export interface StrategyComparison {
@@ -60,6 +61,10 @@ function workloadForDuties(input: AllocationInput, duties: readonly Duty[]): Wor
 
 function workloadFor(input: AllocationInput, result: AllocationResult): WorkloadSummary[] {
   return workloadForDuties(input, [...input.existingDuties, ...result.duties]);
+}
+
+export function proposedDutiesFor(input: AllocationInput, allocation: AllocationResult): Duty[] {
+  return [...input.existingDuties, ...allocation.duties].map((duty) => ({ ...duty }));
 }
 
 function spreadFor(workload: readonly WorkloadSummary[], activeStaffIds: ReadonlySet<number>): number {
@@ -110,6 +115,7 @@ export function summarizeAllocation(input: AllocationInput, allocation: Allocati
     vacancies,
     workload,
     workloadSpread: spreadFor(workload, activeStaffIds),
+    proposedDuties: proposedDutiesFor(input, allocation),
   };
 }
 

@@ -125,6 +125,55 @@ describe('compareStrategies', () => {
     ]);
   });
 
+  it('returns copied existing and allocated duties in independent strategy lists', () => {
+    const existing = { staffId: 1, sessionRoomId: 1 };
+    const input = allocationInput({
+      seats: [seat(1, '08:00', '09:00'), seat(2, '09:00', '10:00'), seat(3, '10:00', '11:00')],
+      staff: [staff(1), staff(2), staff(3)],
+      existingDuties: [existing],
+    });
+    const original = {
+      seats: input.seats.map((item) => ({ ...item })),
+      staff: input.staff.map((person) => ({ ...person, unavailability: [...person.unavailability] })),
+      existingDuties: input.existingDuties.map((duty) => ({ ...duty })),
+    };
+    const strategies = [
+      fixedStrategy('First', [{ staffId: 2, sessionRoomId: 2 }]),
+      fixedStrategy('Second', [{ staffId: 3, sessionRoomId: 3 }]),
+    ];
+
+    const result = compareStrategies(input, strategies);
+
+    expect(result.results[0].proposedDuties).toEqual([
+      existing,
+      { staffId: 2, sessionRoomId: 2 },
+    ]);
+    expect(result.results[1].proposedDuties).toEqual([
+      existing,
+      { staffId: 3, sessionRoomId: 3 },
+    ]);
+    expect(result.results[0].proposedDuties).not.toBe(result.results[1].proposedDuties);
+    expect(result.results[0].proposedDuties[0]).not.toBe(existing);
+    expect(compareStrategies(input, strategies)).toEqual(result);
+    expect({
+      seats: input.seats,
+      staff: input.staff,
+      existingDuties: input.existingDuties,
+    }).toEqual(original);
+  });
+
+  it('returns only new duties when there are no existing duties', () => {
+    const input = allocationInput({
+      seats: [seat(1, '08:00', '09:00')],
+      staff: [staff(1)],
+    });
+    const duties = [{ staffId: 1, sessionRoomId: 1 }];
+
+    const result = compareStrategies(input, [fixedStrategy('One', duties)]);
+
+    expect(result.results[0].proposedDuties).toEqual(duties);
+  });
+
   it('sets workload spread to zero when there are no active staff', () => {
     const input = allocationInput({
       seats: [seat(1, '08:00', '10:00')],

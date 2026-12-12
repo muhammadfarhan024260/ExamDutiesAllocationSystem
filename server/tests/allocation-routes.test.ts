@@ -114,6 +114,78 @@ describe('allocation comparison route', () => {
     expect(response.status).toBe(200);
     expect(dutiesAfter).toEqual(dutiesBefore);
   });
+
+  it('returns full proposed duties for each strategy and accepts one through the real checker', async () => {
+    const assigned = await request(app)
+      .post(`/rosters/${rosterId}/duties`)
+      .set(auth(coordinator))
+      .send({ staffId, sessionRoomId });
+    expect(assigned.status).toBe(201);
+
+    const additionalStaff = await addStaff(app, coordinator, {
+      fullName: 'Compare Additional Staff (invented)',
+      username: 'compare-additional',
+      maxDuties: 3,
+    });
+    const additionalRoom = await addRoom(app, coordinator, 'Compare Additional Room');
+    const additionalExam = await request(app).post('/sessions').set(auth(coordinator)).send({
+      courseName: 'Compare Additional Exam (invented)',
+      date: '2026-12-14',
+      start: '11:00',
+      end: '12:00',
+      rooms: [{ roomId: additionalRoom.id, invigilators: 1 }],
+    });
+    expect(additionalExam.status).toBe(201);
+
+    const additionalSessionRoom = await db.get<{ id: number }>(
+      'SELECT id FROM session_rooms WHERE session_id = $1',
+      [additionalExam.body.id],
+    );
+    expect(additionalSessionRoom).toBeDefined();
+    await db.run(
+      `INSERT INTO roster_seats (roster_id, session_room_id, session_id, course_name, course_code, room_name, starts_at, ends_at, required)
+       SELECT $1, sr.id, s.id, s.course_name, s.course_code, r.name, s.starts_at, s.ends_at, sr.invigilators_required
+       FROM session_rooms sr JOIN exam_sessions s ON s.id = sr.session_id JOIN rooms r ON r.id = sr.room_id
+       WHERE sr.id = $2`,
+      [rosterId, additionalSessionRoom!.id],
+    );
+
+    const dutiesBeforeCompare = await db.all(
+      'SELECT staff_id AS "staffId", session_room_id AS "sessionRoomId" FROM roster_duties WHERE roster_id = $1 ORDER BY session_room_id, staff_id',
+      [rosterId],
+    );
+    const response = await compare();
+    const dutiesAfterCompare = await db.all(
+      'SELECT staff_id AS "staffId", session_room_id AS "sessionRoomId" FROM roster_duties WHERE roster_id = $1 ORDER BY session_room_id, staff_id',
+      [rosterId],
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body.results).toHaveLength(2);
+    for (const result of response.body.results) {
+      expect(result.proposedDuties[0]).toEqual({ staffId, sessionRoomId });
+      expect(result.proposedDuties).toHaveLength(2);
+      expect(result.proposedDuties[1].sessionRoomId).toBe(additionalSessionRoom!.id);
+      expect([staffId, additionalStaff.body.id]).toContain(result.proposedDuties[1].staffId);
+    }
+    expect(dutiesAfterCompare).toEqual(dutiesBeforeCompare);
+
+    const recommended = response.body.results.find(
+      (result: { strategyName: string }) => result.strategyName === response.body.recommended,
+    );
+    expect(recommended).toBeDefined();
+    const accepted = await request(app)
+      .put(`/rosters/${rosterId}/allocation`)
+      .set(auth(coordinator))
+      .send({ duties: recommended.proposedDuties });
+
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.roster.seats[0].staff).toContainEqual({
+      staffId,
+      name: 'Comparison Staff (invented)',
+    });
+    expect(accepted.body.roster.seats[1].staff).toHaveLength(1);
+  });
 });
 
 describe('allocation what-if route', () => {

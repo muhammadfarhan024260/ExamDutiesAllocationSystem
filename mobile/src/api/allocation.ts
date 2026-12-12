@@ -35,6 +35,7 @@ export interface StrategyComparisonResult {
   vacancies: AllocationVacancy[];
   workload: WorkloadSummary[];
   workloadSpread: number;
+  proposedDuties: AllocationDuty[];
 }
 
 export interface StrategyComparison {
