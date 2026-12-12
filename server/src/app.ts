@@ -5,6 +5,7 @@ import type { Db, UserRow } from './db';
 import { HttpError } from './http';
 import { ruleChecker, type RulesFactory } from './allocation/rules';
 import { PublishedRosterError, RosterEditError, RosterRuleError } from './roster';
+import { allocationRoutes } from './routes/allocation';
 import { rosterRoutes } from './routes/rosters';
 import { roomRoutes } from './routes/rooms';
 import { sessionRoutes } from './routes/sessions';
@@ -46,6 +47,7 @@ export function createApp(db: Db, jwtSecret: string, options: { rules?: RulesFac
   app.use(roomRoutes(db, auth));
   app.use(sessionRoutes(db, auth));
   app.use(rosterRoutes(db, auth, options.rules ?? ruleChecker));
+  app.use(allocationRoutes(db, auth));
 
   // Malformed JSON and other unexpected errors: a plain message, no stack trace.
   app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
