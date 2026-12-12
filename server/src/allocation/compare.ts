@@ -87,26 +87,30 @@ function recommendationReason(results: readonly StrategyComparisonResult[], reco
   return 'Equal vacancies and workload spread; the first strategy in the list wins.';
 }
 
+export function summarizeAllocation(input: AllocationInput, allocation: AllocationResult): StrategyComparisonResult {
+  const vacancies = allocation.vacancies.map((vacancy) => ({ ...vacancy, reasons: [...vacancy.reasons] }));
+  const workload = workloadFor(input, allocation);
+  const activeStaffIds = new Set(input.staff.filter((person) => person.active).map((person) => person.staffId));
+
+  return {
+    strategyName: allocation.strategyName,
+    totalFilled: allocation.duties.length,
+    vacancyCount: vacancies.reduce((total, vacancy) => total + vacancy.missing, 0),
+    vacancies,
+    workload,
+    workloadSpread: spreadFor(workload, activeStaffIds),
+  };
+}
+
 export function compareStrategies(
   input: AllocationInput,
   strategies: readonly AllocationStrategy[],
 ): StrategyComparison {
   if (strategies.length === 0) throw new Error('At least one strategy is required for comparison.');
 
-  const activeStaffIds = new Set(input.staff.filter((person) => person.active).map((person) => person.staffId));
-  const results = strategies.map((strategy) => {
-    const allocation = strategy.allocate(copyInput(input));
-    const vacancies = allocation.vacancies.map((vacancy) => ({ ...vacancy, reasons: [...vacancy.reasons] }));
-    const workload = workloadFor(input, allocation);
-    return {
-      strategyName: allocation.strategyName,
-      totalFilled: allocation.duties.length,
-      vacancyCount: vacancies.reduce((total, vacancy) => total + vacancy.missing, 0),
-      vacancies,
-      workload,
-      workloadSpread: spreadFor(workload, activeStaffIds),
-    };
-  });
+  const results = strategies.map((strategy) =>
+    summarizeAllocation(input, strategy.allocate(copyInput(input))),
+  );
 
   let recommendedIndex = 0;
   for (let index = 1; index < results.length; index++) {

@@ -36,8 +36,12 @@ export async function loadAllocationRuleContext(
     maxHours: person.max_hours,
   }));
 
-  const seatById = new Map(seats.map((seat) => [seat.sessionRoomId, seat]));
+  return { staff, rules: createRuleCheckerFromStaff(staff, seats) };
+}
 
+export function createRuleCheckerFromStaff(staff: readonly AllocationStaff[], seats: readonly Seat[]): RuleChecker {
+  const people = new Map(staff.map((person) => [person.staffId, person]));
+  const seatById = new Map(seats.map((seat) => [seat.sessionRoomId, seat]));
   const clock = (seat: Pick<Seat, 'startsAt' | 'endsAt'>) =>
     `${splitIso(seat.startsAt).time} to ${splitIso(seat.endsAt).time}`;
 
@@ -49,7 +53,7 @@ export async function loadAllocationRuleContext(
       const person = people.get(staffId);
       if (!person) return { allowed: false, reasons: ['That person is not on the staff list.'] };
 
-      const name = person.full_name;
+      const name = person.name;
       const reasons: string[] = [];
 
       if (!person.active) reasons.push(`${name} is switched off.`);
@@ -63,14 +67,14 @@ export async function loadAllocationRuleContext(
         reasons.push(`${seat.courseName}, ${seat.roomName} already has all ${seat.required} required invigilators.`);
       }
 
-      const gap = (gaps.get(staffId) ?? []).find((item) =>
-        intervalsOverlap(seat.startsAt, seat.endsAt, item.starts_at, item.ends_at),
+      const gap = person.unavailability.find((item) =>
+        intervalsOverlap(seat.startsAt, seat.endsAt, item.startsAt, item.endsAt),
       );
       if (gap) {
         reasons.push(
-          `${name} is unavailable on ${splitIso(gap.starts_at).date} from ${clock({
-            startsAt: gap.starts_at,
-            endsAt: gap.ends_at,
+          `${name} is unavailable on ${splitIso(gap.startsAt).date} from ${clock({
+            startsAt: gap.startsAt,
+            endsAt: gap.endsAt,
           })}.`,
         );
       }
@@ -89,21 +93,21 @@ export async function loadAllocationRuleContext(
         );
       }
 
-      if (mine.length + 1 > person.max_duties) {
-        reasons.push(`${name} already has the maximum of ${person.max_duties} duties.`);
+      if (mine.length + 1 > person.maxDuties) {
+        reasons.push(`${name} already has the maximum of ${person.maxDuties} duties.`);
       }
 
-      if (person.max_hours !== null) {
+      if (person.maxHours !== null) {
         const total = mine.reduce((sum, existing) => sum + hoursOf(existing), 0) + hoursOf(seat);
-        if (total > person.max_hours) {
-          reasons.push(`${name} would go over the maximum of ${person.max_hours} hours.`);
+        if (total > person.maxHours) {
+          reasons.push(`${name} would go over the maximum of ${person.maxHours} hours.`);
         }
       }
 
       return reasons.length ? { allowed: false, reasons } : { allowed: true };
     },
   };
-  return { staff, rules };
+  return rules;
 }
 
 export const createRuleChecker: RulesFactory = async (q, seats) =>
