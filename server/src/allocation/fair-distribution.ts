@@ -1,6 +1,7 @@
 import type { Duty, Seat } from '../roster';
 import type { AllocationStrategy } from './strategy';
 import type { AllocationInput, AllocationResult, AllocationVacancy } from './types';
+import { formatRejectionReason } from './reasons';
 
 export class FairDistributionStrategy implements AllocationStrategy {
   readonly name = 'Fair Distribution';
@@ -57,7 +58,7 @@ export class FairDistributionStrategy implements AllocationStrategy {
           }
 
           const rejectionReasons = result.reasons.length > 0 ? result.reasons : ['Assignment was rejected.'];
-          for (const reason of rejectionReasons) reasons.add(`${staff.name}: ${reason}`);
+          for (const reason of rejectionReasons) reasons.add(formatRejectionReason(staff.name, reason));
         }
 
         if (!assigned) {

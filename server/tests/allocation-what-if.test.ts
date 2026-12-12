@@ -135,6 +135,9 @@ describe.each(strategyCases)('runWhatIf with $name', ({ create }) => {
     expect(result.scenario.vacancies).toHaveLength(1);
     expect(result.scenario.vacancies[0].sessionRoomId).toBe(1);
     expect(result.scenario.vacancies[0].missing).toBe(1);
+    expect(result.scenario.vacancies[0].reasons).toEqual([
+      'Staff 1 is unavailable on 2026-12-14 from 09:00 to 10:00.',
+    ]);
   });
 
   it('reports vacancies resolved when removing an existing duty frees a suitable person', async () => {
