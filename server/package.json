@@ -13,7 +13,9 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "benchmark:allocation": "tsx scripts/benchmark-allocation.ts"
+    "benchmark:allocation": "tsx scripts/benchmark-allocation.ts",
+    "seed:allocation-demo": "tsx scripts/seed-allocation-demo.ts seed",
+    "seed:allocation-demo:clean": "tsx scripts/seed-allocation-demo.ts clean"
   },
   "license": "ISC",
   "type": "commonjs",
