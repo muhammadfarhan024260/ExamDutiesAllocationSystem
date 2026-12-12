@@ -15,6 +15,8 @@ const compare = (id = rosterId) =>
   request(app).post(`/rosters/${id}/allocation/compare`).set(auth(coordinator));
 const whatIf = (id = rosterId) =>
   request(app).post(`/rosters/${id}/allocation/what-if`).set(auth(coordinator));
+const suggestReplacement = (id = rosterId) =>
+  request(app).post(`/rosters/${id}/replacements/suggest`).set(auth(coordinator));
 
 beforeEach(async () => {
   ({ app, db } = await setup());
@@ -221,9 +223,44 @@ describe('allocation what-if route', () => {
   });
 
   it('accepts proposed duties through the existing allocation endpoint', async () => {
+    const assigned = await request(app)
+      .post(`/rosters/${rosterId}/duties`)
+      .set(auth(coordinator))
+      .send({ staffId, sessionRoomId });
+    expect(assigned.status).toBe(201);
+
+    const secondStaff = await addStaff(app, coordinator, {
+      fullName: 'What-if Additional Staff (invented)',
+      username: 'what-if-additional',
+      maxDuties: 3,
+    });
+    const extraRoom = await addRoom(app, coordinator, 'What-if Additional Room');
+    const extraExam = await request(app).post('/sessions').set(auth(coordinator)).send({
+      courseName: 'What-if Additional Exam (invented)',
+      date: '2026-12-14',
+      start: '11:00',
+      end: '12:00',
+      rooms: [{ roomId: extraRoom.id, invigilators: 1 }],
+    });
+    expect(extraExam.status).toBe(201);
+    const extraSessionRoom = await db.get<{ id: number }>(
+      'SELECT id FROM session_rooms WHERE session_id = $1',
+      [extraExam.body.id],
+    );
+    await db.run(
+      `INSERT INTO roster_seats (roster_id, session_room_id, session_id, course_name, course_code, room_name, starts_at, ends_at, required)
+       SELECT $1, sr.id, s.id, s.course_name, s.course_code, r.name, s.starts_at, s.ends_at, sr.invigilators_required
+       FROM session_rooms sr JOIN exam_sessions s ON s.id = sr.session_id JOIN rooms r ON r.id = sr.room_id
+       WHERE sr.id = $2`,
+      [rosterId, extraSessionRoom!.id],
+    );
+
     const simulation = await whatIf().send({ temporaryUnavailability: [] });
     expect(simulation.status).toBe(200);
-    expect(simulation.body.proposedDuties).toEqual([{ staffId, sessionRoomId }]);
+    expect(simulation.body.proposedDuties).toEqual([
+      { staffId, sessionRoomId },
+      { staffId: secondStaff.body.id, sessionRoomId: extraSessionRoom!.id },
+    ]);
 
     const accepted = await request(app)
       .put(`/rosters/${rosterId}/allocation`)
@@ -232,5 +269,168 @@ describe('allocation what-if route', () => {
 
     expect(accepted.status).toBe(200);
     expect(accepted.body.roster.seats[0].staff).toContainEqual({ staffId, name: 'Comparison Staff (invented)' });
+    expect(accepted.body.roster.seats[1].staff).toContainEqual({
+      staffId: secondStaff.body.id,
+      name: 'What-if Additional Staff (invented)',
+    });
+  });
+
+  describe('replacement suggestion route', () => {
+    const body = (leavingStaffId = staffId, seatId = sessionRoomId) => ({
+      sessionRoomId: seatId,
+      leavingStaffId,
+    });
+
+    it('lets the coordinator request suggestions for a draft roster', async () => {
+      const assigned = await request(app)
+        .post(`/rosters/${rosterId}/duties`)
+        .set(auth(coordinator))
+        .send({ staffId, sessionRoomId });
+      expect(assigned.status).toBe(201);
+
+      const response = await suggestReplacement().send(body());
+
+      expect(response.status).toBe(200);
+      expect(response.body.eligible).toEqual([]);
+      expect(response.body.message).toBe('No eligible replacement found');
+    });
+
+    it('lets the coordinator request suggestions for a published roster', async () => {
+      const assigned = await request(app)
+        .post(`/rosters/${rosterId}/duties`)
+        .set(auth(coordinator))
+        .send({ staffId, sessionRoomId });
+      expect(assigned.status).toBe(201);
+      const published = await request(app)
+        .post(`/rosters/${rosterId}/publish`)
+        .set(auth(coordinator))
+        .send({});
+      expect(published.status).toBe(200);
+
+      const response = await suggestReplacement().send(body());
+
+      expect(response.status).toBe(200);
+      expect(response.body.eligible).toEqual([]);
+      expect(response.body.message).toBe('No eligible replacement found');
+    });
+
+    it('refuses a staff user', async () => {
+      const staffToken = await login(app, 'comparison-staff', 'a-long-password');
+      const response = await request(app)
+        .post(`/rosters/${rosterId}/replacements/suggest`)
+        .set(auth(staffToken))
+        .send(body());
+
+      expect(response.status).toBe(403);
+    });
+
+    it('returns 400 for an invalid body', async () => {
+      const response = await suggestReplacement().send({ sessionRoomId: 'invalid', leavingStaffId: staffId });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('returns 404 for an unknown roster', async () => {
+      const response = await suggestReplacement(999999).send(body());
+
+      expect(response.status).toBe(404);
+      expect(response.body.error).toBe('That roster was not found.');
+    });
+
+    it('refuses a leaver who is not assigned to the requested seat', async () => {
+      const response = await suggestReplacement().send(body(999999));
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe('That person is not assigned to this duty.');
+    });
+
+    it('does not change duties or create notifications', async () => {
+      const assigned = await request(app)
+        .post(`/rosters/${rosterId}/duties`)
+        .set(auth(coordinator))
+        .send({ staffId, sessionRoomId });
+      expect(assigned.status).toBe(201);
+
+      const dutiesBefore = await db.all(
+        'SELECT staff_id AS "staffId", session_room_id AS "sessionRoomId" FROM roster_duties WHERE roster_id = $1 ORDER BY session_room_id, staff_id',
+        [rosterId],
+      );
+      const notificationsBefore = await db.get<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM notifications WHERE roster_id = $1',
+        [rosterId],
+      );
+
+      const response = await suggestReplacement().send(body());
+
+      const dutiesAfter = await db.all(
+        'SELECT staff_id AS "staffId", session_room_id AS "sessionRoomId" FROM roster_duties WHERE roster_id = $1 ORDER BY session_room_id, staff_id',
+        [rosterId],
+      );
+      const notificationsAfter = await db.get<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM notifications WHERE roster_id = $1',
+        [rosterId],
+      );
+
+      expect(response.status).toBe(200);
+      expect(dutiesAfter).toEqual(dutiesBefore);
+      expect(notificationsAfter).toEqual(notificationsBefore);
+    });
+
+    it('agrees with the existing replace route for eligible and rejected candidates', async () => {
+      const assigned = await request(app)
+        .post(`/rosters/${rosterId}/duties`)
+        .set(auth(coordinator))
+        .send({ staffId, sessionRoomId });
+      expect(assigned.status).toBe(201);
+      const eligibleCandidate = await addStaff(app, coordinator, {
+        fullName: 'Eligible Replacement (invented)',
+        username: 'eligible-replacement',
+        maxDuties: 3,
+      });
+      const rejectedCandidate = await addStaff(app, coordinator, {
+        fullName: 'Rejected Replacement (invented)',
+        username: 'rejected-replacement',
+        maxDuties: 0,
+      });
+
+      const dutiesBefore = await db.all(
+        'SELECT staff_id AS "staffId", session_room_id AS "sessionRoomId" FROM roster_duties WHERE roster_id = $1 ORDER BY session_room_id, staff_id',
+        [rosterId],
+      );
+      const suggestion = await suggestReplacement().send(body());
+      const dutiesAfterSuggestion = await db.all(
+        'SELECT staff_id AS "staffId", session_room_id AS "sessionRoomId" FROM roster_duties WHERE roster_id = $1 ORDER BY session_room_id, staff_id',
+        [rosterId],
+      );
+
+      expect(suggestion.status).toBe(200);
+      expect(suggestion.body.eligible[0].staffId).toBe(eligibleCandidate.body.id);
+      expect(suggestion.body.rejected).toContainEqual(expect.objectContaining({
+        staffId: rejectedCandidate.body.id,
+        reasons: expect.arrayContaining([expect.stringContaining('maximum of 0 duties')]),
+      }));
+      expect(dutiesAfterSuggestion).toEqual(dutiesBefore);
+
+      const accepted = await request(app)
+        .post(`/rosters/${rosterId}/replace`)
+        .set(auth(coordinator))
+        .send({
+          sessionRoomId,
+          fromStaffId: staffId,
+          toStaffId: suggestion.body.eligible[0].staffId,
+        });
+      expect(accepted.status).toBe(200);
+
+      const refused = await request(app)
+        .post(`/rosters/${rosterId}/replace`)
+        .set(auth(coordinator))
+        .send({
+          sessionRoomId,
+          fromStaffId: eligibleCandidate.body.id,
+          toStaffId: suggestion.body.rejected[0].staffId,
+        });
+      expect(refused.status).toBe(409);
+      expect(refused.body.reasons.join(' ')).toContain('maximum of 0 duties');
+    });
   });
 });

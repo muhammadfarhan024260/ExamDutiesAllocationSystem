@@ -4,9 +4,10 @@ import type { makeAuth } from '../auth';
 import type { Db } from '../db';
 import { compareStrategies, getStrategy, listStrategies, registerDefaultStrategies } from '../allocation';
 import { loadAllocationRuleContext } from '../allocation/rules';
+import { rankReplacements } from '../allocation/replacement';
 import { runWhatIf } from '../allocation/what-if';
 import { HttpError, idParam, parse } from '../http';
-import { findRoster, loadDraft } from '../roster/store';
+import { findRoster, loadDraft, loadLatest } from '../roster/store';
 
 type Auth = ReturnType<typeof makeAuth>;
 
@@ -31,6 +32,11 @@ const whatIfBody = z.object({
       }
     });
   }),
+});
+
+const replacementBody = z.object({
+  sessionRoomId: z.number({ error: 'Choose a room and exam.' }).int('Choose a room and exam.').min(1, 'Choose a room and exam.'),
+  leavingStaffId: z.number({ error: 'Choose the person being replaced.' }).int('Choose the person being replaced.').min(1, 'Choose the person being replaced.'),
 });
 
 export function allocationRoutes(db: Db, auth: Auth): Router {
@@ -87,6 +93,27 @@ export function allocationRoutes(db: Db, auth: Auth): Router {
       { seats: data.seats, existingDuties: data.duties, staff, rules },
       getStrategy(strategyName),
       { temporaryUnavailability: body.temporaryUnavailability },
+    ));
+  });
+
+  router.post('/rosters/:id/replacements/suggest', ...coordinatorOnly, async (req, res) => {
+    const roster = await findRoster(db, idParam(req.params.id, 'roster'));
+    const body = parse(replacementBody, req.body);
+    const data = roster.status === 'draft'
+      ? (await loadDraft(db, roster.id)).toData()
+      : await loadLatest(db, roster.id);
+
+    if (!data.seats.some((seat) => seat.sessionRoomId === body.sessionRoomId)) {
+      throw new HttpError(400, 'That room and exam is not in this roster.');
+    }
+    if (!data.duties.some((duty) => duty.staffId === body.leavingStaffId && duty.sessionRoomId === body.sessionRoomId)) {
+      throw new HttpError(400, 'That person is not assigned to this duty.');
+    }
+
+    const { staff, rules } = await loadAllocationRuleContext(db, data.seats);
+    res.json(rankReplacements(
+      { seats: data.seats, staff, existingDuties: data.duties, rules },
+      { sessionRoomId: body.sessionRoomId, leavingStaffId: body.leavingStaffId },
     ));
   });
 

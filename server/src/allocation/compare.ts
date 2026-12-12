@@ -1,4 +1,5 @@
 import { hoursOf } from '../roster/views';
+import type { Duty } from '../roster';
 import type { AllocationStrategy } from './strategy';
 import type { AllocationInput, AllocationResult, AllocationVacancy } from './types';
 
@@ -36,12 +37,12 @@ function copyInput(input: AllocationInput): AllocationInput {
   };
 }
 
-function workloadFor(input: AllocationInput, result: AllocationResult): WorkloadSummary[] {
+function workloadForDuties(input: AllocationInput, duties: readonly Duty[]): WorkloadSummary[] {
   const seats = new Map(input.seats.map((seat) => [seat.sessionRoomId, seat]));
   const dutyCounts = new Map<number, number>();
   const totalHours = new Map<number, number>();
 
-  for (const duty of [...input.existingDuties, ...result.duties]) {
+  for (const duty of duties) {
     dutyCounts.set(duty.staffId, (dutyCounts.get(duty.staffId) ?? 0) + 1);
     const assignedSeat = seats.get(duty.sessionRoomId);
     if (assignedSeat) {
@@ -57,11 +58,21 @@ function workloadFor(input: AllocationInput, result: AllocationResult): Workload
   }));
 }
 
+function workloadFor(input: AllocationInput, result: AllocationResult): WorkloadSummary[] {
+  return workloadForDuties(input, [...input.existingDuties, ...result.duties]);
+}
+
 function spreadFor(workload: readonly WorkloadSummary[], activeStaffIds: ReadonlySet<number>): number {
   const activeHours = workload.filter((person) => activeStaffIds.has(person.staffId)).map((person) => person.totalHours);
   if (activeHours.length === 0) return 0;
   const spread = Math.max(...activeHours) - Math.min(...activeHours);
   return Math.round(spread * 100) / 100;
+}
+
+export function workloadSpreadFor(input: AllocationInput, duties: readonly Duty[]): number {
+  const workload = workloadForDuties(input, duties);
+  const activeStaffIds = new Set(input.staff.filter((person) => person.active).map((person) => person.staffId));
+  return spreadFor(workload, activeStaffIds);
 }
 
 function formatHours(hours: number): string {
