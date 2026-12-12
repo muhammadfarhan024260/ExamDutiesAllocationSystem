@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type StaffStackParams = {
   StaffList: undefined;
   StaffDetail: { id: number };
@@ -10,4 +12,14 @@ export type SessionStackParams = {
   SessionForm: { id?: number };
   RoomList: undefined;
   RoomForm: { id?: number };
+};
+
+export type AllocationStackParams = {
+  AllocationRosterPicker: undefined;
+  AllocationHome: { rosterId: number };
+};
+
+export type MoreStackParams = {
+  MoreHome: undefined;
+  DutyAllocation: NavigatorScreenParams<AllocationStackParams>;
 };

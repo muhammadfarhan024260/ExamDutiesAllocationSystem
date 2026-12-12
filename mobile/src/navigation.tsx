@@ -4,11 +4,13 @@ import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@
 import { Text, View } from 'react-native';
 import { useAuth } from './auth';
 import { useReduceMotion } from './hooks';
-import type { SessionStackParams, StaffStackParams } from './nav-types';
+import type { AllocationStackParams, MoreStackParams, SessionStackParams, StaffStackParams } from './nav-types';
 import MoreScreen from './screens/MoreScreen';
 import LoginScreen from './screens/LoginScreen';
 import MyDutiesScreen from './screens/MyDutiesScreen';
 import { placeholder } from './screens/Placeholder';
+import AllocationHomeScreen from './screens/allocation/AllocationHomeScreen';
+import AllocationRosterPickerScreen from './screens/allocation/AllocationRosterPickerScreen';
 import RoomFormScreen from './screens/sessions/RoomFormScreen';
 import RoomListScreen from './screens/sessions/RoomListScreen';
 import SessionFormScreen from './screens/sessions/SessionFormScreen';
@@ -22,6 +24,8 @@ import { colors, fonts } from './theme';
 const Tab = createBottomTabNavigator();
 const StaffStack = createNativeStackNavigator<StaffStackParams>();
 const SessionStack = createNativeStackNavigator<SessionStackParams>();
+const MoreStack = createNativeStackNavigator<MoreStackParams>();
+const AllocationStackNavigator = createNativeStackNavigator<AllocationStackParams>();
 
 const navTheme = {
   ...DefaultTheme,
@@ -83,6 +87,34 @@ function SessionsTab() {
   );
 }
 
+function AllocationStack() {
+  const options = useStackOptions();
+  return (
+    <AllocationStackNavigator.Navigator screenOptions={options}>
+      <AllocationStackNavigator.Screen
+        name="AllocationRosterPicker"
+        component={AllocationRosterPickerScreen}
+        options={{ headerShown: false }}
+      />
+      <AllocationStackNavigator.Screen
+        name="AllocationHome"
+        component={AllocationHomeScreen}
+        options={{ title: 'Duty allocation' }}
+      />
+    </AllocationStackNavigator.Navigator>
+  );
+}
+
+function MoreTab() {
+  const options = useStackOptions();
+  return (
+    <MoreStack.Navigator screenOptions={options}>
+      <MoreStack.Screen name="MoreHome" component={MoreScreen} options={{ headerShown: false }} />
+      <MoreStack.Screen name="DutyAllocation" component={AllocationStack} options={{ headerShown: false }} />
+    </MoreStack.Navigator>
+  );
+}
+
 const Roster = placeholder('Roster', 'Coordinator', 'Import a timetable to start a roster.');
 const Reports = placeholder('Reports', 'Coordinator', 'Workload reports will appear here.');
 const Notices = placeholder('Notices', 'Staff', 'You will be told here when a duty changes.');
@@ -94,7 +126,7 @@ function CoordinatorTabs() {
       <Tab.Screen name="Staff" component={StaffTab} />
       <Tab.Screen name="Sessions" component={SessionsTab} />
       <Tab.Screen name="Reports" component={Reports} />
-      <Tab.Screen name="More" component={MoreScreen} />
+      <Tab.Screen name="More" component={MoreTab} />
     </Tab.Navigator>
   );
 }

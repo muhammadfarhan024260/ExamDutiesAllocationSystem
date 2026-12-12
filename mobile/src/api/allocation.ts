@@ -159,6 +159,7 @@ export interface ReplaceDutyResponse {
 
 export interface AllocationApi {
   listRosters(): Promise<RosterListItem[]>;
+  getRoster(rosterId: number): Promise<RosterSummary>;
   compareStrategies(rosterId: number, strategies?: string[]): Promise<StrategyComparison>;
   runWhatIf(rosterId: number, body: WhatIfRequest): Promise<WhatIfResult>;
   suggestReplacements(rosterId: number, body: SuggestReplacementsRequest): Promise<ReplacementSuggestions>;
@@ -169,6 +170,7 @@ export interface AllocationApi {
 export function makeAllocationApi(token: string | null): AllocationApi {
   return {
     listRosters: () => request<RosterListItem[]>('/rosters', { token }),
+    getRoster: (rosterId) => request<RosterSummary>(`/rosters/${rosterId}`, { token }),
     compareStrategies: (rosterId, strategies) =>
       request<StrategyComparison>(`/rosters/${rosterId}/allocation/compare`, {
         method: 'POST',
