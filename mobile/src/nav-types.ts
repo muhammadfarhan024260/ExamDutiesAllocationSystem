@@ -18,6 +18,7 @@ export type AllocationStackParams = {
   AllocationRosterPicker: undefined;
   AllocationHome: { rosterId: number };
   GenerateCompare: { rosterId: number };
+  WhatIf: { rosterId: number };
 };
 
 export type MoreStackParams = {

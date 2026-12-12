@@ -83,7 +83,19 @@ function CoordinatorAllocationHome({ navigation, route }: Props) {
           ) : (
             <DisabledActionCard title="Generate and compare" draftOnly />
           )}
-          <DisabledActionCard title="What-if simulation" draftOnly={data.status === 'published'} />
+          {data.status === 'draft' ? (
+            <Card
+              onPress={() => navigation.navigate('WhatIf', { rosterId: data.id })}
+              style={{ marginBottom: spacing.md }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md }}>
+                <Text style={[type.label, { flex: 1 }]}>What-if simulation</Text>
+                <Chip label="Open" tone="outline" />
+              </View>
+            </Card>
+          ) : (
+            <DisabledActionCard title="What-if simulation" draftOnly />
+          )}
           <DisabledActionCard title="Find best replacement" />
         </>
       ) : null}
