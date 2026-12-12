@@ -17,6 +17,7 @@ export type SessionStackParams = {
 export type AllocationStackParams = {
   AllocationRosterPicker: undefined;
   AllocationHome: { rosterId: number };
+  GenerateCompare: { rosterId: number };
 };
 
 export type MoreStackParams = {

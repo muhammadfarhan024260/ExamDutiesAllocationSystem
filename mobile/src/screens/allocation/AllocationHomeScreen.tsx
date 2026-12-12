@@ -12,7 +12,7 @@ import { Card, Chip, ErrorBanner } from '../../ui';
 
 type Props = NativeStackScreenProps<AllocationStackParams, 'AllocationHome'>;
 
-function CoordinatorAllocationHome({ route }: Props) {
+function CoordinatorAllocationHome({ navigation, route }: Props) {
   const { token } = useAuth();
   const api = useMemo(() => makeAllocationApi(token), [token]);
   const { rosterId } = route.params;
@@ -70,7 +70,19 @@ function CoordinatorAllocationHome({ route }: Props) {
             </Card>
           ) : null}
           <Text style={[type.h3, { marginTop: spacing.xl, marginBottom: spacing.md }]}>Allocation tools</Text>
-          <DisabledActionCard title="Generate and compare" draftOnly={data.status === 'published'} />
+          {data.status === 'draft' ? (
+            <Card
+              onPress={() => navigation.navigate('GenerateCompare', { rosterId: data.id })}
+              style={{ marginBottom: spacing.md }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md }}>
+                <Text style={[type.label, { flex: 1 }]}>Generate and compare</Text>
+                <Chip label="Open" tone="outline" />
+              </View>
+            </Card>
+          ) : (
+            <DisabledActionCard title="Generate and compare" draftOnly />
+          )}
           <DisabledActionCard title="What-if simulation" draftOnly={data.status === 'published'} />
           <DisabledActionCard title="Find best replacement" />
         </>

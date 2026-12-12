@@ -10,6 +10,7 @@ import LoginScreen from './screens/LoginScreen';
 import MyDutiesScreen from './screens/MyDutiesScreen';
 import { placeholder } from './screens/Placeholder';
 import AllocationHomeScreen from './screens/allocation/AllocationHomeScreen';
+import GenerateCompareScreen from './screens/allocation/GenerateCompareScreen';
 import AllocationRosterPickerScreen from './screens/allocation/AllocationRosterPickerScreen';
 import RoomFormScreen from './screens/sessions/RoomFormScreen';
 import RoomListScreen from './screens/sessions/RoomListScreen';
@@ -100,6 +101,11 @@ function AllocationStack() {
         name="AllocationHome"
         component={AllocationHomeScreen}
         options={{ title: 'Duty allocation' }}
+      />
+      <AllocationStackNavigator.Screen
+        name="GenerateCompare"
+        component={GenerateCompareScreen}
+        options={{ title: 'Generate and compare' }}
       />
     </AllocationStackNavigator.Navigator>
   );
