@@ -96,7 +96,15 @@ function CoordinatorAllocationHome({ navigation, route }: Props) {
           ) : (
             <DisabledActionCard title="What-if simulation" draftOnly />
           )}
-          <DisabledActionCard title="Find best replacement" />
+          <Card
+            onPress={() => navigation.navigate('Replacement', { rosterId: data.id })}
+            style={{ marginBottom: spacing.md }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md }}>
+              <Text style={[type.label, { flex: 1 }]}>Find best replacement</Text>
+              <Chip label="Open" tone="outline" />
+            </View>
+          </Card>
         </>
       ) : null}
       {!data && !error && !loading ? <EmptyState title="Roster unavailable" hint="Try opening the roster again." /> : null}
@@ -109,7 +117,6 @@ function DisabledActionCard({ title, draftOnly = false }: { title: string; draft
     <Card style={{ marginBottom: spacing.md, opacity: 0.45 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md }}>
         <Text style={[type.label, { flex: 1 }]}>{title}</Text>
-        <Chip label="Coming next" tone="outline" />
       </View>
       {draftOnly ? <Text style={[type.caption, { marginTop: spacing.sm }]}>Draft rosters only</Text> : null}
     </Card>

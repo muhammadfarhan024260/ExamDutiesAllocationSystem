@@ -12,6 +12,7 @@ import { placeholder } from './screens/Placeholder';
 import AllocationHomeScreen from './screens/allocation/AllocationHomeScreen';
 import GenerateCompareScreen from './screens/allocation/GenerateCompareScreen';
 import AllocationRosterPickerScreen from './screens/allocation/AllocationRosterPickerScreen';
+import ReplacementScreen from './screens/allocation/ReplacementScreen';
 import WhatIfScreen from './screens/allocation/WhatIfScreen';
 import RoomFormScreen from './screens/sessions/RoomFormScreen';
 import RoomListScreen from './screens/sessions/RoomListScreen';
@@ -112,6 +113,11 @@ function AllocationStack() {
         name="WhatIf"
         component={WhatIfScreen}
         options={{ title: 'What-if simulation' }}
+      />
+      <AllocationStackNavigator.Screen
+        name="Replacement"
+        component={ReplacementScreen}
+        options={{ title: 'Find best replacement' }}
       />
     </AllocationStackNavigator.Navigator>
   );
